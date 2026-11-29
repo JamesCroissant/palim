@@ -29,7 +29,9 @@ public:
     explicit ChangeDetector(int pixelDiffThreshold = 25, int blurKernelSize = 21);
 
     // Returns percentage (0.0-100.0) of pixels that differ between the
-    // two frames. Frames must be the same size.
+    // two frames. Frames must be the same size. Defined in terms of
+    // compareWithRegion() below (see change_detector.cpp) -- this is
+    // just its changedPercent, for callers that don't need the region.
     double compare(const cv::Mat& prevFrame, const cv::Mat& currFrame) const;
 
     // Same comparison as compare(), but also reports the bounding box of

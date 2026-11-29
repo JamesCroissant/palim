@@ -28,13 +28,19 @@ cv::Mat ChangeDetector::changedMask(const cv::Mat& prevFrame, const cv::Mat& cur
     return mask;
 }
 
+// Defined in terms of compareWithRegion() rather than its own copy of
+// changedMask()/countNonZero()/percent math -- the two used to compute
+// that identically but independently, which only held because nobody had
+// touched either copy since. ChangeResult's own doc comment already
+// states this as fact ("the same changed-% compare() reports"); now it's
+// true by construction instead of by two call sites staying in sync on
+// their own. compare() isn't even reachable from main.cpp today (only
+// compareWithRegion() is called there), kept alive solely by its own
+// tests -- the duplication was pure risk with no corresponding benefit,
+// not even a hot-path optimization: boundingRect() below only runs when
+// changedPixels > 0, so this costs nothing extra beyond that check.
 double ChangeDetector::compare(const cv::Mat& prevFrame, const cv::Mat& currFrame) const {
-    const cv::Mat mask = changedMask(prevFrame, currFrame);
-
-    const int changedPixels = cv::countNonZero(mask);
-    const int totalPixels = mask.rows * mask.cols;
-
-    return (static_cast<double>(changedPixels) / totalPixels) * 100.0;
+    return compareWithRegion(prevFrame, currFrame).changedPercent;
 }
 
 ChangeResult ChangeDetector::compareWithRegion(const cv::Mat& prevFrame, const cv::Mat& currFrame) const {
