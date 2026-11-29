@@ -1816,3 +1816,38 @@ rebuilt, and confirmed exactly the two change-reporting tests failed
 (predicting empty output) while the "nothing changed" test, which
 expects empty output anyway, stayed green. Restored the fix, rebuilt,
 and confirmed the full suite (144 tests) passes again.
+
+## Phase 36: `ChangeDetector::compare()` duplicated `compareWithRegion()` instead of being built from it
+
+`ChangeResult`'s own doc comment in `change_detector.hpp` already
+claimed `changedPercent` is "the same changed-% `compare()` reports" --
+but the two methods computed that percentage from two entirely
+separate copies of the same `changedMask()`/`countNonZero()`/divide-
+by-total-pixels logic, independently. The comment's claim held only
+because nobody had touched either copy since `compareWithRegion()` was
+added; nothing enforced it. `compare()` isn't even reached from
+`main.cpp` today -- only `compareWithRegion()` is called there (see
+its call site in the capture loop) -- so the duplicate copy was kept
+alive solely by its own three unit tests, pure drift risk with no
+offsetting benefit: not even a hot-path optimization, since
+`compareWithRegion()`'s extra `boundingRect()` call only runs when
+`changedPixels > 0`.
+
+Redefined `compare()` as `return compareWithRegion(prevFrame,
+currFrame).changedPercent;`, removing its own copy of the mask/percent
+computation entirely. The relationship the header comment already
+asserted is now true by construction rather than by two call sites
+happening to agree.
+
+Verified behavior is unchanged: the full suite (144 tests, including
+`ChangeDetectorRegion.ReportsTheSamePercentAsCompare`, which already
+existed to check exactly this relationship) passes identically before
+and after. Verified the new definition is genuinely wired up, not a
+no-op: temporarily changed it to `return compareWithRegion(prevFrame,
+currFrame).changedPercent + 1.0;`, rebuilt, and confirmed exactly the
+three tests that depend on `compare()`'s own correctness failed
+(`ChangeDetector.IdenticalFramesReadZero`, `ChangeDetector.SubThreshold
+NoiseReadsZero`, and `ChangeDetectorRegion.ReportsTheSamePercentAsCompare`)
+while the other three (which don't call `compare()`, or whose assertion
+range tolerates +1.0) stayed green. Restored the fix, rebuilt, and
+confirmed the full suite passes again.
