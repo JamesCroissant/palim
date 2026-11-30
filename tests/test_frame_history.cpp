@@ -50,4 +50,24 @@ TEST_F(FrameHistoryTest, RangeBeforeAnyPushedFrameReturnsNullopt) {
     EXPECT_FALSE(result.has_value());
 }
 
+// push() no longer deep-copies the frame it's given (Phase 37) -- the
+// precondition that once required it (cv::VideoCapture reusing an
+// internal buffer across reads) stopped holding once Phase 2 made
+// Camera::grab() allocate a fresh buffer every call, so holding a bare
+// shallow reference is correct and cheaper. Pinning that down directly:
+// the Mat bestFrameInRange() hands back must point at the exact same
+// underlying pixel buffer as the one originally pushed, not a copy of
+// it.
+TEST(FrameHistoryClonelessPushTest, PushedFrameSharesTheOriginalBuffer) {
+    palim::FrameHistory history(1);
+    const auto now = std::chrono::steady_clock::now();
+    const cv::Mat original = solidFrame(42);
+
+    history.push(original, now);
+    auto best = history.bestFrameInRange(now, now);
+
+    ASSERT_TRUE(best.has_value());
+    EXPECT_EQ(best->data, original.data);
+}
+
 }  // namespace
