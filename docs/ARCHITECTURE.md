@@ -148,14 +148,15 @@ Each thread body is still a straight synchronous pipe internally — one
 frame in, one decision out — same as Phase 1. Threading only changed how
 the stages are *connected*, not what happens inside each one.
 
-**Note on `.clone()`:** `FrameHistory::push` deep-copies every frame it
-stores. `cv::VideoCapture` backends can reuse an internal scratch buffer
-across `read()` calls — a documented OpenCV gotcha — so keeping a frame
-around past the next `grab()` needs its own memory, not just another
-reference to the same buffer. The cost is real (a 1280×720 BGR frame is
-~2.7MB, so a 90-frame history is roughly 250MB) and is a deliberate
-correctness-over-memory tradeoff for now; worth revisiting if it matters
-in practice.
+**Note on `.clone()`:** *(superseded by Phase 37 below — kept here for
+the project's own history, not as a description of current behavior)*
+`FrameHistory::push` used to deep-copy every frame it stores, since
+`cv::VideoCapture` backends can reuse an internal scratch buffer across
+`read()` calls — a documented OpenCV gotcha — and keeping a frame around
+past the next `grab()` needed its own memory, not just another reference
+to the same buffer. That stopped being true once Phase 2 replaced
+`cv::VideoCapture` with raw V4L2 capture that already allocates a fresh
+buffer per `grab()`; see Phase 37.
 
 ## Minimum dependencies
 
@@ -1851,3 +1852,58 @@ NoiseReadsZero`, and `ChangeDetectorRegion.ReportsTheSamePercentAsCompare`)
 while the other three (which don't call `compare()`, or whose assertion
 range tolerates +1.0) stayed green. Restored the fix, rebuilt, and
 confirmed the full suite passes again.
+
+## Phase 37: `FrameHistory::push()`'s `.clone()` outlived the reason it existed
+
+The "Note on `.clone()`" above dates from Phase 1.5, before `Camera`
+existed in its current form: `FrameHistory::push()` deep-copies every
+frame it buffers (up to `--frame-history-capacity` of them, several
+seconds' worth) because `cv::VideoCapture` backends can reuse an
+internal scratch buffer across `read()` calls, and a frame held past
+the next `grab()` needed its own memory rather than another reference
+to that same buffer. The note itself already quantified the resulting
+cost (~2.7MB per 1280×720 BGR frame, ~250MB for a 90-frame history) and
+flagged it as "a deliberate correctness-over-memory tradeoff ... worth
+revisiting if it matters in practice."
+
+The precondition for that tradeoff stopped holding two phases later and
+nobody went back to revisit it: Phase 2 replaced `cv::VideoCapture`
+with raw V4L2 `open`/`ioctl`/`mmap` capture, whose `grab()` already
+converts the driver's buffer into a brand-new `cv::Mat` it allocates
+itself (`cv::cvtColor`'s own output allocation) before handing the
+driver's buffer back via `VIDIOC_QBUF` -- confirmed directly in
+`camera.cpp`, not just inferred from its header comment. Every `grab()`
+call therefore returns a uniquely-owned buffer; there is no backend
+scratch buffer left to alias. Traced every consumer of a captured frame
+to confirm nothing else in the pipeline could still make `.clone()`
+necessary for a different reason: `ChangeDetector::compareWithRegion()`
+takes its frames `const&` and only reads them, `StateMachine` already
+holds `lastFrame_`/`beforeFrame_` as plain shallow copies (no `.clone()`
+of its own) for an unbounded time without issue, `BlockingQueue` moves
+items rather than recycling storage, and `main.cpp`'s own `prevFrame`
+likewise holds a bare shallow copy across loop iterations. `.clone()`
+was defending against a scenario that can no longer occur, at a real,
+already-measured memory cost.
+
+Removed the `.clone()`; `push()` now moves its by-value `frame`
+parameter straight into the buffered entry, the same bare-shallow-copy
+style every other long-lived frame reference in this pipeline already
+uses.
+
+Added a new test, `FrameHistoryClonelessPushTest.PushedFrameSharesTheOriginalBuffer`,
+pinning down the actual invariant this change relies on: the `cv::Mat`
+`bestFrameInRange()` hands back now points at the exact same pixel
+buffer (`.data`) as the one originally passed to `push()`, not a copy
+of it -- the thing a reintroduced `.clone()` (or any future change that
+needs one again) would immediately break.
+
+**Verified**: the full suite (145 tests, the three pre-existing
+`FrameHistoryTest` cases plus the new one) passes after the change.
+Confirmed the new test is genuinely load-bearing, not a tautology:
+temporarily restored the old `frame.clone()` call, rebuilt, and
+confirmed exactly the new test failed (`best->data` and `original.data`
+reported as two different addresses) while the three pre-existing
+`FrameHistoryTest` cases -- which never depended on `push()`'s internal
+copying behavior, since they already `.clone()` their own `candidates`
+at the test level -- stayed green. Restored the fix, rebuilt, and
+confirmed the full suite (145 tests) passes again.
