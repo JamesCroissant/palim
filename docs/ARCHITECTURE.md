@@ -1907,3 +1907,33 @@ reported as two different addresses) while the three pre-existing
 copying behavior, since they already `.clone()` their own `candidates`
 at the test level -- stayed green. Restored the fix, rebuilt, and
 confirmed the full suite (145 tests) passes again.
+
+## Phase 38: README's own exit-code list contradicted itself over argument errors
+
+Rereading README.md's "Exit codes" section fresh against `main.cpp`
+turned up a self-contradiction sitting two bullets apart in the same
+list: the `0` bullet read "a normal exit -- Esc, `Ctrl-C`/`kill`,
+`--help`, or an argument error all intentional," while the very next
+bullet, for `1`, read "a startup error (bad arguments, no display
+available, the camera failing to open)." Both bullets claimed an
+argument error as their own. `main.cpp`'s actual `catch
+(std::invalid_argument&)` block settles it: `return 1;`, not `0`.
+Confirmed directly against the real binary too (`./palim
+--nonexistent-flag` prints `Argument error: ...` and exits `1`), not
+just read off the source. `docs/ARCHITECTURE.md` already had this right in every place it
+mentions the same behavior (Phase 22's own write-up: "previously
+printed an argument error and exited `1`"; Phase 26's: "print a clear
+argument error and exit `1`") -- this was a README-only slip, most
+likely from the `0` bullet listing `--help` and reflexively picking up
+its argument-error neighbor along with it, rather than copying from
+the code.
+
+Removed "or an argument error" from the `0` bullet; the `1` bullet
+already correctly covers it, so nothing else needed to change.
+
+**Verified**: reread both bullets together -- no longer contradict
+each other or `main.cpp`'s actual `return` statements. `grep -rn
+"argument error" README.md docs/ARCHITECTURE.md` now shows every
+remaining mention agreeing it's exit `1`. No code changed, so no
+rebuild or test run was needed; the full suite (145 tests) was already
+confirmed green earlier this same session before this doc-only fix.
