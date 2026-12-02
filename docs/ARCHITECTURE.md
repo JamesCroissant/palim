@@ -1937,3 +1937,44 @@ each other or `main.cpp`'s actual `return` statements. `grep -rn
 remaining mention agreeing it's exit `1`. No code changed, so no
 rebuild or test run was needed; the full suite (145 tests) was already
 confirmed green earlier this same session before this doc-only fix.
+
+## Phase 39: the capture thread's camera-disconnect threshold was never exposed as a flag
+
+Found rereading `main.cpp`'s capture thread fresh, the same class of
+gap Phase 26 found for `ChangeDetector`'s two knobs:
+`kMaxConsecutiveGrabFailures` (how many consecutive failed
+`Camera::grab()` calls, each retried after a short delay, the capture
+thread tolerates before giving up and treating the camera as
+disconnected rather than a transient blip -- see
+`ConsecutiveFailureGuard`'s own comment) was still a bare `constexpr
+int` in `main.cpp`, not a `Config` field, even though every other
+constant with the exact same "right value depends on the environment"
+justification (`--pixel-diff-threshold`/`--blur-kernel-size`'s own
+sensor-noise tuning, resolution, the change threshold) already went
+through the `Config`-and-flag treatment. A camera on a slower or
+shared USB bus genuinely may need more tolerance for transient grab
+failures than one on a dedicated host controller, and there was no way
+to adjust it without recompiling.
+
+Added `Config::maxConsecutiveGrabFailures` (default `30`, matching the
+removed constant) and a `--max-consecutive-grab-failures` flag, parsed
+with the same `parseIntAtLeast(arg, value, 1)` helper
+`--frame-history-capacity`/`--max-commits` already use -- a
+non-positive value would mean `ConsecutiveFailureGuard::recordFailure()`
+either never fires or fires on literally the first failure, neither of
+which is a sane "give the camera a few retries" threshold. The capture
+thread now constructs `ConsecutiveFailureGuard` from
+`config.maxConsecutiveGrabFailures` instead of the removed constant,
+and its own "giving up" log line reports the configured value instead
+of the old hardcoded one.
+
+**Verified**: full suite green before (145 tests, unchanged since
+Phase 38's doc-only change) and after. Added `OverridesMaxConsecutiveGrabFailures`
+and `NonPositiveMaxConsecutiveGrabFailuresThrows`, and extended
+`DefaultsWhenNoArgsGiven`/`AllFlagsTogether` to cover the new field.
+Confirmed load-bearing two ways: reverted the default back to a
+different hardcoded value (`99`) and got exactly
+`DefaultsWhenNoArgsGiven` failing; separately, left the parsed value
+unassigned in `parseArgs` and got exactly
+`OverridesMaxConsecutiveGrabFailures`/`AllFlagsTogether` failing. Both
+restored, full suite (147 tests) green again.

@@ -233,9 +233,11 @@ All of that is configurable via flags instead of recompiling:
 | `--max-commits` | cap on how many `commits/NNN/` directories ever exist at once -- past it, the oldest are deleted after each new write | unlimited |
 | `--pixel-diff-threshold` | minimum per-pixel intensity difference (after blurring) to count as "changed" -- not `--threshold` above, which is the *fraction* of pixels that then has to cross before the desk counts as "changing" | `25` |
 | `--blur-kernel-size` | Gaussian blur kernel size applied before that pixel comparison, to filter sensor noise and small lighting flicker | `21` |
+| `--max-consecutive-grab-failures` | how many consecutive failed camera grabs the capture thread tolerates before giving up and treating the camera as disconnected | `30` |
 | `--help` / `-h` | print usage and exit `0` -- takes priority over every other flag, valid or not | — |
 
-`--width`/`--height`/`--frame-history-capacity`/`--max-commits` must be
+`--width`/`--height`/`--frame-history-capacity`/`--max-commits`/
+`--max-consecutive-grab-failures` must be
 positive, `--stable-ms` must be >= 0, `--threshold` must be a finite
 number >= 0, `--pixel-diff-threshold` must be between 0 and 254, and
 `--blur-kernel-size` must be a positive odd number -- each is rejected
@@ -304,6 +306,7 @@ Sections referenced below are from the original project spec; see
 - [x] A commit that fails to write (disk full, permissions, a blocked path) is reported instead of silently claiming success, and can no longer crash the whole capture/processing/storage pipeline (Phase 27)
 - [x] `palim-timeline --help`/`-h` prints usage instead of being silently misread as the commits directory (Phase 28)
 - [x] A dirty file whose name contains a quote, backslash, or non-ASCII byte is recorded under its real name instead of git's own quoted/escaped text (Phase 32)
+- [x] `--max-consecutive-grab-failures` exposes the capture thread's camera-disconnect threshold, instead of recompiling (Phase 39)
 - [ ] Physical-side "what" changed (object recognition, beyond the bounding box above)
 - [ ] "Possible cause" debugging suggestions
 
