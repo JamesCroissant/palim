@@ -17,6 +17,7 @@ TEST(ParseArgs, DefaultsWhenNoArgsGiven) {
     EXPECT_EQ(config.maxCommits, 0);
     EXPECT_EQ(config.pixelDiffThreshold, 25);
     EXPECT_EQ(config.blurKernelSize, 21);
+    EXPECT_EQ(config.maxConsecutiveGrabFailures, 30);
 }
 
 TEST(ParseArgs, OverridesFrameHistoryCapacity) {
@@ -75,7 +76,8 @@ TEST(ParseArgs, AllFlagsTogether) {
     const auto config =
         palim::parseArgs({"--device", "/dev/video3", "--width", "320", "--height", "240", "--threshold", "8",
                            "--stable-ms", "1500", "--output-dir", "out", "--frame-history-capacity", "45",
-                           "--max-commits", "200", "--pixel-diff-threshold", "40", "--blur-kernel-size", "15"});
+                           "--max-commits", "200", "--pixel-diff-threshold", "40", "--blur-kernel-size", "15",
+                           "--max-consecutive-grab-failures", "10"});
     EXPECT_EQ(config.devicePath, "/dev/video3");
     EXPECT_EQ(config.width, 320);
     EXPECT_EQ(config.height, 240);
@@ -86,6 +88,7 @@ TEST(ParseArgs, AllFlagsTogether) {
     EXPECT_EQ(config.maxCommits, 200);
     EXPECT_EQ(config.pixelDiffThreshold, 40);
     EXPECT_EQ(config.blurKernelSize, 15);
+    EXPECT_EQ(config.maxConsecutiveGrabFailures, 10);
 }
 
 TEST(ParseArgs, OverridesPixelDiffThreshold) {
@@ -120,6 +123,19 @@ TEST(ParseArgs, NonPositiveOrEvenBlurKernelSizeThrows) {
     EXPECT_THROW(palim::parseArgs({"--blur-kernel-size", "0"}), std::invalid_argument);
     EXPECT_THROW(palim::parseArgs({"--blur-kernel-size", "-3"}), std::invalid_argument);
     EXPECT_THROW(palim::parseArgs({"--blur-kernel-size", "10"}), std::invalid_argument);
+}
+
+// Same gap NonPositiveFrameHistoryCapacityThrows/NonPositiveMaxCommitsThrows
+// above already cover for their own flags -- this was the one remaining
+// hardcoded capture-thread constant main.cpp never exposed.
+TEST(ParseArgs, OverridesMaxConsecutiveGrabFailures) {
+    const auto config = palim::parseArgs({"--max-consecutive-grab-failures", "5"});
+    EXPECT_EQ(config.maxConsecutiveGrabFailures, 5);
+}
+
+TEST(ParseArgs, NonPositiveMaxConsecutiveGrabFailuresThrows) {
+    EXPECT_THROW(palim::parseArgs({"--max-consecutive-grab-failures", "0"}), std::invalid_argument);
+    EXPECT_THROW(palim::parseArgs({"--max-consecutive-grab-failures", "-5"}), std::invalid_argument);
 }
 
 TEST(ParseArgs, UnrecognizedFlagThrows) {

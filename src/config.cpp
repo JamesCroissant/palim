@@ -128,6 +128,8 @@ Config parseArgs(const std::vector<std::string>& args) {
             config.pixelDiffThreshold = parseIntInRange(arg, nextValue(arg, args, i), 0, 254);
         } else if (arg == "--blur-kernel-size") {
             config.blurKernelSize = parsePositiveOddInt(arg, nextValue(arg, args, i));
+        } else if (arg == "--max-consecutive-grab-failures") {
+            config.maxConsecutiveGrabFailures = parseIntAtLeast(arg, nextValue(arg, args, i), 1);
         } else {
             throw std::invalid_argument("unrecognized argument: " + arg);
         }

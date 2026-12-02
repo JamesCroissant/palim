@@ -49,6 +49,18 @@ struct Config {
     // recompiling.
     int pixelDiffThreshold = 25;
     int blurKernelSize = 21;
+    // How many consecutive failed grabs the capture thread tolerates
+    // (each retried after a short delay) before giving up and treating
+    // the camera as actually disconnected, rather than a transient
+    // blip (see ConsecutiveFailureGuard, main.cpp's capture thread).
+    // Same gap as every other field above: already a hardcoded
+    // constant in main.cpp (kMaxConsecutiveGrabFailures) even though
+    // the right value is just as environment-dependent as pixel-diff-
+    // threshold/blur-kernel-size's own sensor-noise tuning above -- a
+    // camera on a slower or shared USB bus may need more tolerance for
+    // transient grab failures than one on a dedicated host controller,
+    // and there was no way to adjust it without recompiling.
+    int maxConsecutiveGrabFailures = 30;
 };
 
 // Parses palim's CLI flags into a Config, starting from the defaults
@@ -65,7 +77,8 @@ struct Config {
 // Supported flags: --device <path>, --width <px>, --height <px>,
 // --threshold <percent>, --stable-ms <ms>, --output-dir <path>,
 // --frame-history-capacity <frames>, --max-commits <count>,
-// --pixel-diff-threshold <0-254>, --blur-kernel-size <odd px>, --help/-h.
+// --pixel-diff-threshold <0-254>, --blur-kernel-size <odd px>,
+// --max-consecutive-grab-failures <count>, --help/-h.
 //
 // --help/-h anywhere in `args` short-circuits all of the above: returns
 // immediately with Config::helpRequested == true, without validating

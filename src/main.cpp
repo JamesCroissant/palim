@@ -38,11 +38,10 @@ constexpr std::size_t kCommitQueueCapacity = 64;
 // Camera::grab() fails fast (no blocking ioctl succeeds) rather than
 // taking the normal blocking-until-a-real-frame path, so a disconnected
 // camera or a stuck driver would otherwise spin the capture thread at
-// 100% CPU forever with nothing to notice or stop it. ~300ms of
-// consecutive failures (at the 10ms retry delay below) is long enough
-// to absorb a brief multi-frame hiccup without mistaking it for a dead
-// camera.
-constexpr int kMaxConsecutiveGrabFailures = 30;
+// 100% CPU forever with nothing to notice or stop it. The threshold
+// itself now comes from config.maxConsecutiveGrabFailures (see its own
+// comment in config.hpp); only the retry delay between attempts is
+// still fixed here.
 constexpr auto kGrabFailureRetryDelay = std::chrono::milliseconds(10);
 
 // Distinguishes "the camera actually failed mid-session" from every
@@ -65,7 +64,8 @@ void printUsage(std::ostream& out) {
     out << "Usage: palim [--device PATH] [--width PX] [--height PX] "
            "[--threshold PERCENT] [--stable-ms MS] [--output-dir DIR] "
            "[--frame-history-capacity FRAMES] [--max-commits COUNT] "
-           "[--pixel-diff-threshold 0-254] [--blur-kernel-size ODD_PX] [--help]\n";
+           "[--pixel-diff-threshold 0-254] [--blur-kernel-size ODD_PX] "
+           "[--max-consecutive-grab-failures COUNT] [--help]\n";
 }
 }  // namespace
 
@@ -144,12 +144,12 @@ int main(int argc, char** argv) {
     // because grab() is non-const and lambda captures are const by
     // default.
     std::thread captureThread([&, camera = std::move(camera)]() mutable {
-        palim::ConsecutiveFailureGuard grabFailureGuard(kMaxConsecutiveGrabFailures);
+        palim::ConsecutiveFailureGuard grabFailureGuard(config.maxConsecutiveGrabFailures);
         while (!palim::ShutdownFlag::instance().requested()) {
             auto frame = camera.grab();
             if (!frame) {
                 if (grabFailureGuard.recordFailure()) {
-                    std::cerr << "Camera: " << kMaxConsecutiveGrabFailures
+                    std::cerr << "Camera: " << config.maxConsecutiveGrabFailures
                               << " consecutive failed grabs -- giving up\n";
                     cameraDisconnected.store(true, std::memory_order_relaxed);
                     palim::ShutdownFlag::instance().request();
