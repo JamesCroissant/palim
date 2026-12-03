@@ -1,0 +1,38 @@
+[Unit]
+Description=palim desk/workbench change-tracking camera
+# A preview window needs the user's own graphical session (DISPLAY/
+# WAYLAND_DISPLAY) -- this is a *user* unit (~/.config/systemd/user/),
+# not a system one, specifically so it inherits that session's
+# environment instead of running with none at all. palim's own
+# displayAvailable() check (main.cpp) exits 1 rather than crashing if
+# this isn't actually set, same reasoning as focus-monitor's own unit.
+After=graphical-session.target
+
+[Service]
+Type=simple
+# Adjust to wherever this repo is actually checked out. WorkingDirectory
+# matters here, not just ExecStart's own path: --output-dir defaults to
+# the relative path "commits" (see README.md's flags table), so
+# launching from anywhere else would scatter commits/NNN directories
+# wherever systemd's own default working directory happens to be
+# instead of alongside this checkout.
+WorkingDirectory=%h/palim
+ExecStart=%h/palim/build/palim
+
+# README's own "終了コード"/"Exit codes" section explains the three exit
+# codes this is built around: 0 (Esc/Ctrl-C/kill/--help -- the user's
+# own intentional exit) and 1 (a startup error: bad arguments, no
+# display available, the camera failing to open) are both something
+# retrying won't fix on its own, so both count as "success" here via
+# SuccessExitStatus -- leaving exit code 2 (the camera disconnecting
+# mid-session, after enough consecutive failed grabs) as the one case
+# Restart=on-failure actually retries, exactly the
+# "Restart=on-failure + SuccessExitStatus" combination README's own
+# exit-code section names as this project's intended use (the same
+# pattern focus-monitor's own packaging/systemd unit already uses).
+Restart=on-failure
+RestartSec=5
+SuccessExitStatus=1
+
+[Install]
+WantedBy=graphical-session.target

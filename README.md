@@ -215,6 +215,28 @@ starting the camera and all three worker threads only to abort when
   tell "the user stopped it on purpose" apart from "the camera fell
   off the bus, this is worth restarting for" from the exit code alone.
 
+### Running under systemd (optional)
+
+The exit-code design above exists specifically to support this, but
+until now nothing in this repo actually provided the packaging
+artifact itself -- a sample user unit (mirroring the same
+`Restart=on-failure`+`SuccessExitStatus=1` combination, and the same
+reasoning, as focus-monitor's own) now lives at
+`packaging/systemd/palim.service`:
+
+```sh
+cp packaging/systemd/palim.service ~/.config/systemd/user/
+# Edit WorkingDirectory/ExecStart if this isn't checked out at ~/palim
+systemctl --user enable --now palim.service
+```
+
+Like focus-monitor, this has to be a *user* unit (`~/.config/systemd/user/`),
+not a system one, so it inherits the login session's own
+`DISPLAY`/`WAYLAND_DISPLAY` rather than running with neither set --
+exactly the condition `palim` already exits `1` for on its own (see
+above), which `SuccessExitStatus=1` then treats as a normal,
+non-retried stop rather than a crash loop.
+
 All of that is configurable via flags instead of recompiling:
 
 ```sh
@@ -307,6 +329,7 @@ Sections referenced below are from the original project spec; see
 - [x] `palim-timeline --help`/`-h` prints usage instead of being silently misread as the commits directory (Phase 28)
 - [x] A dirty file whose name contains a quote, backslash, or non-ASCII byte is recorded under its real name instead of git's own quoted/escaped text (Phase 32)
 - [x] `--max-consecutive-grab-failures` exposes the capture thread's camera-disconnect threshold, instead of recompiling (Phase 39)
+- [x] A sample systemd user unit (`packaging/systemd/palim.service`), backing the exit-code design's own `Restart=on-failure`+`SuccessExitStatus=1` story with an actual packaging artifact instead of just a rationale (Phase 40)
 - [ ] Physical-side "what" changed (object recognition, beyond the bounding box above)
 - [ ] "Possible cause" debugging suggestions
 

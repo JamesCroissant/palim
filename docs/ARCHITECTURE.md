@@ -1978,3 +1978,53 @@ different hardcoded value (`99`) and got exactly
 unassigned in `parseArgs` and got exactly
 `OverridesMaxConsecutiveGrabFailures`/`AllFlagsTogether` failing. Both
 restored, full suite (147 tests) green again.
+
+## Phase 40: no actual systemd unit backed the exit-code design's own rationale
+
+Found rereading README.md's "Exit codes" section fresh: it names a
+systemd unit with `Restart=on-failure`+`SuccessExitStatus=1` as the
+reason exit codes `0`/`1`/`2` are split the way they are (`0`/`1` both
+count as a non-retried stop, only `2` -- the camera actually
+disconnecting mid-session -- gets retried), and `displayAvailable()`'s
+own comment (main.cpp) independently describes the same "user session
+unit, not a system one" deployment. Despite the design explicitly
+anticipating this, nothing in the repo ever provided the packaging
+artifact itself -- every user wanting this had to write their own unit
+file from scratch, with no example to start from. focus-monitor (this
+account's sibling project, built around the exact same
+`Restart=on-failure`+`SuccessExitStatus=1` reasoning) already ships
+`packaging/systemd/focus-monitor.service`; palim never got the
+equivalent.
+
+Added `packaging/systemd/palim.service`, mirroring focus-monitor's own
+unit closely: a user unit (`~/.config/systemd/user/`, via
+`After=graphical-session.target`) rather than a system one, so it
+inherits the login session's own `DISPLAY`/`WAYLAND_DISPLAY` instead
+of running with neither set -- exactly the condition `palim` already
+exits `1` for on its own. `WorkingDirectory=%h/palim` matters here for
+a reason specific to this project, not just copied from
+focus-monitor's: `--output-dir` defaults to the *relative* path
+`"commits"` (`Config::outputDir`), so launching from systemd's own
+default working directory instead of this checkout would scatter
+`commits/NNN/` somewhere unexpected rather than failing loudly.
+`Restart=on-failure`/`RestartSec=5`/`SuccessExitStatus=1` carry over
+unchanged, since palim's own exit-code semantics (`0`/`1` both
+"success", only `2` retried) are identical to focus-monitor's.
+
+Documented in README.md: a new "Running under systemd (optional)"
+subsection (mirroring focus-monitor's own) right after the exit-codes
+list it refers back to, plus a Roadmap checklist bullet.
+
+**Verified**: `systemd-analyze verify packaging/systemd/palim.service`
+in this container initially reported only that `%h/palim/build/palim`
+doesn't exist here (`%h` expands to `/root` in this sandbox, not this
+checkout's actual `/home/user/palim`) -- confirmed this is purely an
+environment artifact, not a syntax problem, by running the exact same
+command against focus-monitor's own already-accepted unit file and
+getting the identical class of complaint (same missing-binary message,
+different path). Creating a stub executable at the expected path made
+`systemd-analyze verify` pass cleanly (exit `0`), confirming the unit
+file's syntax and semantics are sound. No code changed, so no
+rebuild or test run was needed beyond this; the full suite (147 tests)
+was already confirmed green earlier this same session before this
+doc/packaging-only change.
