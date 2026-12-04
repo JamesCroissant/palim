@@ -65,9 +65,17 @@ void printUsage(std::ostream& out) {
            "[--threshold PERCENT] [--stable-ms MS] [--output-dir DIR] "
            "[--frame-history-capacity FRAMES] [--max-commits COUNT] "
            "[--pixel-diff-threshold 0-254] [--blur-kernel-size ODD_PX] "
-           "[--max-consecutive-grab-failures COUNT] [--help]\n";
+           "[--max-consecutive-grab-failures COUNT] [--version] [--help]\n";
 }
 }  // namespace
+
+// Set by CMakeLists.txt's target_compile_definitions on palim_lib (from
+// `git rev-parse --short HEAD` at configure time); this fallback only
+// matters for some other build of this file that doesn't go through
+// this project's own CMakeLists.txt at all.
+#ifndef PALIM_GIT_COMMIT
+#define PALIM_GIT_COMMIT "unknown"
+#endif
 
 int main(int argc, char** argv) {
     palim::Config config;
@@ -84,6 +92,15 @@ int main(int argc, char** argv) {
         // stderr and exit 1, matching how every other command-line
         // tool treats --help rather than looking like a failure.
         printUsage(std::cout);
+        return 0;
+    }
+
+    if (config.versionRequested) {
+        // The exact commit this binary was built from, not an invented
+        // semantic version -- same stdout/exit-0 treatment as --help
+        // just above, for the same reason: a version query is a request
+        // this program can always answer, not an error.
+        std::cout << "palim " << PALIM_GIT_COMMIT << "\n";
         return 0;
     }
 

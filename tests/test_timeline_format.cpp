@@ -10,12 +10,14 @@ using palim::CommitMetadata;
 TEST(ParseTimelineArgs, DefaultsToCommitsDirWithNoArguments) {
     const auto args = palim::parseTimelineArgs({});
     EXPECT_FALSE(args.helpRequested);
+    EXPECT_FALSE(args.versionRequested);
     EXPECT_EQ(args.commitsDir, "commits");
 }
 
 TEST(ParseTimelineArgs, PositionalArgumentOverridesTheCommitsDir) {
     const auto args = palim::parseTimelineArgs({"/tmp/my-commits"});
     EXPECT_FALSE(args.helpRequested);
+    EXPECT_FALSE(args.versionRequested);
     EXPECT_EQ(args.commitsDir, "/tmp/my-commits");
 }
 
@@ -41,6 +43,42 @@ TEST(ParseTimelineArgs, HelpFlagIsNotMistakenForACommitsDirectory) {
 TEST(ParseTimelineArgs, HelpFlagTakesPriorityOverAPositionalArgument) {
     EXPECT_TRUE(palim::parseTimelineArgs({"/some/dir", "--help"}).helpRequested);
     EXPECT_TRUE(palim::parseTimelineArgs({"--help", "/some/dir"}).helpRequested);
+}
+
+TEST(ParseTimelineArgs, LongVersionFlagSetsVersionRequested) {
+    const auto args = palim::parseTimelineArgs({"--version"});
+    EXPECT_TRUE(args.versionRequested);
+    EXPECT_FALSE(args.helpRequested);
+}
+
+TEST(ParseTimelineArgs, ShortVersionFlagSetsVersionRequested) {
+    EXPECT_TRUE(palim::parseTimelineArgs({"-v"}).versionRequested);
+}
+
+// --version is not mistaken for a commits directory either, the same
+// gap HelpFlagIsNotMistakenForACommitsDirectory already closed for
+// --help.
+TEST(ParseTimelineArgs, VersionFlagIsNotMistakenForACommitsDirectory) {
+    const auto args = palim::parseTimelineArgs({"--version"});
+    EXPECT_TRUE(args.versionRequested);
+    EXPECT_EQ(args.commitsDir, "commits");
+}
+
+TEST(ParseTimelineArgs, VersionFlagTakesPriorityOverAPositionalArgument) {
+    EXPECT_TRUE(palim::parseTimelineArgs({"/some/dir", "--version"}).versionRequested);
+    EXPECT_TRUE(palim::parseTimelineArgs({"--version", "/some/dir"}).versionRequested);
+}
+
+// --help is checked first, so when both are somehow passed together,
+// --help should win -- versionRequested must stay false.
+TEST(ParseTimelineArgs, HelpFlagTakesPriorityOverVersionFlag) {
+    const auto helpThenVersion = palim::parseTimelineArgs({"--help", "--version"});
+    EXPECT_TRUE(helpThenVersion.helpRequested);
+    EXPECT_FALSE(helpThenVersion.versionRequested);
+
+    const auto versionThenHelp = palim::parseTimelineArgs({"--version", "--help"});
+    EXPECT_TRUE(versionThenHelp.helpRequested);
+    EXPECT_FALSE(versionThenHelp.versionRequested);
 }
 
 TEST(FormatShortHash, TruncatesToSevenCharacters) {

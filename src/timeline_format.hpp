@@ -21,6 +21,10 @@ namespace palim {
 // --output-dir default), and --help/-h.
 struct TimelineArgs {
     bool helpRequested = false;
+    // Set when the caller passed --version/-v (and --help wasn't also
+    // given). Same immediate-priority treatment as helpRequested, just
+    // one step below it -- see parseTimelineArgs's own comment.
+    bool versionRequested = false;
     std::filesystem::path commitsDir = "commits";
 };
 
@@ -33,7 +37,9 @@ struct TimelineArgs {
 // printed "No commits found in --help" instead of any actual help
 // text. Any further positional arguments beyond the first are ignored,
 // matching this project's own pre-existing behavior (only argv[1] was
-// ever read).
+// ever read). --version/-v gets the same immediate-priority treatment,
+// checked in its own pass right after --help's so --help still wins if
+// both are somehow passed together.
 TimelineArgs parseTimelineArgs(const std::vector<std::string>& args);
 
 // Truncates a Git commit hash to 7 characters (or less, if shorter).

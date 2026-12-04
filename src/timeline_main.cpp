@@ -9,9 +9,17 @@ namespace {
 // what --help itself prints -- the same reasoning palim's own
 // printUsage (main.cpp) already follows.
 void printUsage(std::ostream& out) {
-    out << "Usage: palim-timeline [commits_dir] [--help]\n";
+    out << "Usage: palim-timeline [commits_dir] [--version] [--help]\n";
 }
 }  // namespace
+
+// Set by CMakeLists.txt's target_compile_definitions on palim_lib (from
+// `git rev-parse --short HEAD` at configure time); this fallback only
+// matters for some other build of this file that doesn't go through
+// this project's own CMakeLists.txt at all.
+#ifndef PALIM_GIT_COMMIT
+#define PALIM_GIT_COMMIT "unknown"
+#endif
 
 int main(int argc, char** argv) {
     const palim::TimelineArgs args =
@@ -21,6 +29,14 @@ int main(int argc, char** argv) {
         // how every other command-line tool (and palim's own --help)
         // treats it rather than looking like a failure.
         printUsage(std::cout);
+        return 0;
+    }
+
+    if (args.versionRequested) {
+        // The exact commit this binary was built from, not an invented
+        // semantic version -- same stdout/exit-0 treatment as --help
+        // just above, for the same reason.
+        std::cout << "palim-timeline " << PALIM_GIT_COMMIT << "\n";
         return 0;
     }
 

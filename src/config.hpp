@@ -19,6 +19,11 @@ struct Config {
     // tool. Every other field is left at its default when this is set;
     // main.cpp checks this before acting on any of them.
     bool helpRequested = false;
+    // Set when the command line contained --version/-v (and --help
+    // wasn't also given -- see parseArgs's own comment on the order the
+    // two are checked in). Same immediate-priority treatment as
+    // helpRequested, just one step below it.
+    bool versionRequested = false;
     std::string devicePath = "/dev/video0";
     int width = 1280;
     int height = 720;
@@ -78,12 +83,15 @@ struct Config {
 // --threshold <percent>, --stable-ms <ms>, --output-dir <path>,
 // --frame-history-capacity <frames>, --max-commits <count>,
 // --pixel-diff-threshold <0-254>, --blur-kernel-size <odd px>,
-// --max-consecutive-grab-failures <count>, --help/-h.
+// --max-consecutive-grab-failures <count>, --version/-v, --help/-h.
 //
 // --help/-h anywhere in `args` short-circuits all of the above: returns
 // immediately with Config::helpRequested == true, without validating
 // (or even looking at) anything else in `args` and without ever
-// throwing, regardless of what else is present.
+// throwing, regardless of what else is present. --version/-v gets the
+// same treatment (Config::versionRequested == true, nothing else
+// inspected), checked in its own pass right after --help's so --help
+// still wins if both are somehow passed together.
 Config parseArgs(const std::vector<std::string>& args);
 
 }  // namespace palim

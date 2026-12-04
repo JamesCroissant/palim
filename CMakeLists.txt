@@ -23,6 +23,40 @@ add_compile_options(-Wall -Wextra -Wshadow -Wpedantic -Werror)
 find_package(OpenCV REQUIRED COMPONENTS core imgproc highgui imgcodecs)
 find_package(Threads REQUIRED)
 
+# Both palim and palim-timeline's own --version/-v flags report exactly
+# which commit they were built from, not an invented semantic version
+# this project has no established practice of bumping (no CHANGELOG, no
+# release tags, which would just go stale unnoticed) -- more useful for
+# anyone running this via the systemd unit in packaging/ and wanting to
+# know precisely what's deployed. Resolved once, at configure time, not
+# on every build: a `cmake --build` after a fresh commit without
+# rerunning `cmake` first keeps reporting the previous commit until the
+# next configure, the normal, well-understood tradeoff of this approach
+# (regenerating it on every single build would need its own script-based
+# step, more machinery than a one-line version string justifies here --
+# the same tradeoff this account's sibling focus-monitor project already
+# accepted for its own --version). Falls back to "unknown" rather than
+# failing the configure step entirely if git isn't on PATH or this
+# checkout isn't actually a git repository (a downloaded source tarball,
+# say) -- a missing version string is a far smaller problem than
+# refusing to build at all over it. Set PUBLIC on palim_lib (not on each
+# executable separately) so both palim and palim-timeline -- and the
+# test binary, harmlessly -- pick it up through linking against it,
+# without defining it twice.
+find_package(Git QUIET)
+set(PALIM_GIT_COMMIT "unknown")
+if(Git_FOUND)
+    execute_process(
+        COMMAND ${GIT_EXECUTABLE} -C ${CMAKE_CURRENT_SOURCE_DIR} rev-parse --short HEAD
+        OUTPUT_VARIABLE PALIM_GIT_COMMIT_OUTPUT
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET
+        RESULT_VARIABLE PALIM_GIT_COMMIT_RESULT)
+    if(PALIM_GIT_COMMIT_RESULT EQUAL 0 AND PALIM_GIT_COMMIT_OUTPUT)
+        set(PALIM_GIT_COMMIT "${PALIM_GIT_COMMIT_OUTPUT}")
+    endif()
+endif()
+
 # All the logic, shared by both executables and by the test suite. Kept
 # as a static library (not just object files piled into each binary)
 # so it's built once; static linking still only pulls in the .o's an
@@ -41,6 +75,7 @@ add_library(palim_lib STATIC
     src/timeline_format.cpp
 )
 target_include_directories(palim_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_definitions(palim_lib PUBLIC PALIM_GIT_COMMIT="${PALIM_GIT_COMMIT}")
 # SYSTEM, separate from this project's own src/ above: -Werror means ANY
 # warning now fails the build, including one that originates inside a
 # header this project doesn't own. CI's own build step installs

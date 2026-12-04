@@ -104,6 +104,17 @@ Config parseArgs(const std::vector<std::string>& args) {
         }
     }
 
+    // Checked in its own pass, after --help's but before anything else:
+    // --help still wins if both are somehow passed together, but
+    // --version gets the exact same short-circuit treatment --help
+    // already does.
+    for (const std::string& arg : args) {
+        if (arg == "--version" || arg == "-v") {
+            config.versionRequested = true;
+            return config;
+        }
+    }
+
     for (std::size_t i = 0; i < args.size(); ++i) {
         const std::string& arg = args[i];
 

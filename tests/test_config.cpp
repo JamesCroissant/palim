@@ -7,6 +7,7 @@ namespace {
 TEST(ParseArgs, DefaultsWhenNoArgsGiven) {
     const auto config = palim::parseArgs({});
     EXPECT_FALSE(config.helpRequested);
+    EXPECT_FALSE(config.versionRequested);
     EXPECT_EQ(config.devicePath, "/dev/video0");
     EXPECT_EQ(config.width, 1280);
     EXPECT_EQ(config.height, 720);
@@ -159,6 +160,37 @@ TEST(ParseArgs, HelpFlagTakesPriorityOverAnInvalidFlag) {
     EXPECT_TRUE(palim::parseArgs({"--help", "--bogus"}).helpRequested);
     EXPECT_THROW(palim::parseArgs({"--width"}), std::invalid_argument);  // sanity: normally throws
     EXPECT_TRUE(palim::parseArgs({"--width", "--help"}).helpRequested);
+}
+
+TEST(ParseArgs, LongVersionFlagSetsVersionRequested) {
+    const auto config = palim::parseArgs({"--version"});
+    EXPECT_TRUE(config.versionRequested);
+    EXPECT_FALSE(config.helpRequested);
+}
+
+TEST(ParseArgs, ShortVersionFlagSetsVersionRequested) {
+    EXPECT_TRUE(palim::parseArgs({"-v"}).versionRequested);
+}
+
+// Same immediate-priority treatment as --help's own test above, just for
+// --version instead.
+TEST(ParseArgs, VersionFlagTakesPriorityOverAnInvalidFlag) {
+    EXPECT_TRUE(palim::parseArgs({"--bogus", "--version"}).versionRequested);
+    EXPECT_TRUE(palim::parseArgs({"--version", "--bogus"}).versionRequested);
+    EXPECT_TRUE(palim::parseArgs({"--width", "--version"}).versionRequested);
+}
+
+// --help is checked first (see parseArgs's own comment), so when both
+// are somehow passed together, --help should win -- versionRequested
+// must stay false, not just helpRequested true.
+TEST(ParseArgs, HelpFlagTakesPriorityOverVersionFlag) {
+    const auto helpThenVersion = palim::parseArgs({"--help", "--version"});
+    EXPECT_TRUE(helpThenVersion.helpRequested);
+    EXPECT_FALSE(helpThenVersion.versionRequested);
+
+    const auto versionThenHelp = palim::parseArgs({"--version", "--help"});
+    EXPECT_TRUE(versionThenHelp.helpRequested);
+    EXPECT_FALSE(versionThenHelp.versionRequested);
 }
 
 TEST(ParseArgs, FlagMissingValueThrows) {

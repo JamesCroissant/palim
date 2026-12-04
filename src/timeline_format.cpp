@@ -13,6 +13,12 @@ TimelineArgs parseTimelineArgs(const std::vector<std::string>& args) {
             return result;
         }
     }
+    for (const auto& arg : args) {
+        if (arg == "--version" || arg == "-v") {
+            result.versionRequested = true;
+            return result;
+        }
+    }
     if (!args.empty()) {
         result.commitsDir = args[0];
     }
