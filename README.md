@@ -256,6 +256,7 @@ All of that is configurable via flags instead of recompiling:
 | `--pixel-diff-threshold` | minimum per-pixel intensity difference (after blurring) to count as "changed" -- not `--threshold` above, which is the *fraction* of pixels that then has to cross before the desk counts as "changing" | `25` |
 | `--blur-kernel-size` | Gaussian blur kernel size applied before that pixel comparison, to filter sensor noise and small lighting flicker | `21` |
 | `--max-consecutive-grab-failures` | how many consecutive failed camera grabs the capture thread tolerates before giving up and treating the camera as disconnected | `30` |
+| `--version` / `-v` | print `palim <commit>` (the exact commit this binary was built from) and exit `0` -- takes priority over every other flag except `--help` | — |
 | `--help` / `-h` | print usage and exit `0` -- takes priority over every other flag, valid or not | — |
 
 `--width`/`--height`/`--frame-history-capacity`/`--max-commits`/
@@ -294,6 +295,7 @@ abstraction here on purpose (see the project's own learning goals in
 ./build/palim-timeline            # reads ./commits by default
 ./build/palim-timeline path/to/commits
 ./build/palim-timeline --help     # or -h
+./build/palim-timeline --version  # or -v
 ```
 
 Prints each commit's change score, sharpness, changed region (when
@@ -301,7 +303,9 @@ one was localized), camera settings, and Git state in order, calling
 out any camera setting or Git state (commit hash, newly modified
 files) that changed since the previous commit. `--help`/`-h` takes
 priority over the positional directory argument, the same way `palim`'s
-own `--help` does.
+own `--help` does; `--version`/`-v` prints `palim-timeline <commit>`
+and exits `0`, same as `palim`'s own `--version` (`--help` wins if both
+are somehow passed together).
 
 ## Roadmap
 
@@ -330,6 +334,7 @@ Sections referenced below are from the original project spec; see
 - [x] A dirty file whose name contains a quote, backslash, or non-ASCII byte is recorded under its real name instead of git's own quoted/escaped text (Phase 32)
 - [x] `--max-consecutive-grab-failures` exposes the capture thread's camera-disconnect threshold, instead of recompiling (Phase 39)
 - [x] A sample systemd user unit (`packaging/systemd/palim.service`), backing the exit-code design's own `Restart=on-failure`+`SuccessExitStatus=1` story with an actual packaging artifact instead of just a rationale (Phase 40)
+- [x] `--version`/`-v` on both `palim` and `palim-timeline`, reporting the exact commit each binary was built from instead of an unmaintained semantic version (Phase 41)
 - [ ] Physical-side "what" changed (object recognition, beyond the bounding box above)
 - [ ] "Possible cause" debugging suggestions
 

@@ -2028,3 +2028,55 @@ file's syntax and semantics are sound. No code changed, so no
 rebuild or test run was needed beyond this; the full suite (147 tests)
 was already confirmed green earlier this same session before this
 doc/packaging-only change.
+
+## Phase 41: neither binary could report what it even was
+
+A gap in the same family as Phase 40's missing systemd unit: both
+`config.hpp`'s own `parseArgs` doc comment and `timeline_format.hpp`'s
+`parseTimelineArgs` already enumerate every flag either binary accepts,
+and `--help`/`-h` has existed on both since Phase 22/28 -- but neither
+could answer "what version of this am I running," short of reading the
+source. focus-monitor (this account's sibling project) closed the
+identical gap for itself the same way this phase does here: not an
+invented semantic version this project has no established practice of
+bumping (no `CHANGELOG`, no release tags -- a hand-maintained number
+would just go stale unnoticed the first time someone forgot to bump
+it), but the exact commit each binary was actually built from, which
+is what anyone running this via Phase 40's own systemd unit and
+debugging a problem actually wants to know.
+
+Added `--version`/`-v` to both `palim` (`Config::versionRequested`,
+`parseArgs`) and `palim-timeline` (`TimelineArgs::versionRequested`,
+`parseTimelineArgs`), each checked in its own pass right after
+`--help`'s own loop -- same immediate, always-available short-circuit
+treatment `--help` already gets on both binaries, with `--help` kept
+strictly ahead of `--version` if somehow both are passed together
+(asking "what does this program do" sits a step above asking "which
+version is this"). `CMakeLists.txt` resolves `git rev-parse --short
+HEAD` once at configure time into `PALIM_GIT_COMMIT`, set `PUBLIC` on
+`palim_lib` so both executables (and the test binary, harmlessly) pick
+it up through linking against it rather than defining it twice; falls
+back to `"unknown"` if git isn't on `PATH` or this checkout isn't
+actually a git repository, the same tradeoff focus-monitor's own
+`--version` already accepted. Each binary also carries its own
+`#ifndef PALIM_GIT_COMMIT` fallback, for a build of that one file
+outside this project's own `CMakeLists.txt` entirely.
+
+**Verified**: a from-scratch `cmake` configure + build (not just an
+incremental one) confirmed `./palim --version`/`-v` and `./palim-timeline
+--version`/`-v` each print `<binary-name> <actual-HEAD-short-hash>`
+(cross-checked directly against `git rev-parse --short HEAD`) and exit
+`0`, and that `--help`/`--version` passed together in either order
+still prints usage on both binaries. Added
+`LongVersionFlagSetsVersionRequested`/`ShortVersionFlagSetsVersionRequested`/
+`VersionFlagTakesPriorityOverAnInvalidFlag`/`HelpFlagTakesPriorityOverVersionFlag`
+to `test_config.cpp`, and the matching four (plus
+`VersionFlagIsNotMistakenForACommitsDirectory`,
+`VersionFlagTakesPriorityOverAPositionalArgument`) to
+`test_timeline_format.cpp` -- 147 -> 156 tests. Confirmed both new
+priority tests are load-bearing: swapped the `--help`/`--version`
+check order in both `parseArgs` and `parseTimelineArgs` and got exactly
+`ParseArgs.HelpFlagTakesPriorityOverVersionFlag` and
+`ParseTimelineArgs.HelpFlagTakesPriorityOverVersionFlag` failing,
+nothing else; restored both and reconfirmed the full suite (156 tests)
+green.
