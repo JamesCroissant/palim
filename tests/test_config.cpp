@@ -19,6 +19,7 @@ TEST(ParseArgs, DefaultsWhenNoArgsGiven) {
     EXPECT_EQ(config.pixelDiffThreshold, 25);
     EXPECT_EQ(config.blurKernelSize, 21);
     EXPECT_EQ(config.maxConsecutiveGrabFailures, 30);
+    EXPECT_FALSE(config.dryRun);
 }
 
 TEST(ParseArgs, OverridesFrameHistoryCapacity) {
@@ -137,6 +138,14 @@ TEST(ParseArgs, OverridesMaxConsecutiveGrabFailures) {
 TEST(ParseArgs, NonPositiveMaxConsecutiveGrabFailuresThrows) {
     EXPECT_THROW(palim::parseArgs({"--max-consecutive-grab-failures", "0"}), std::invalid_argument);
     EXPECT_THROW(palim::parseArgs({"--max-consecutive-grab-failures", "-5"}), std::invalid_argument);
+}
+
+// A bare flag, not one taking a value -- confirms it's recognized at
+// all (UnrecognizedFlagThrows below would otherwise catch a typo'd
+// flag name silently passing this test if parseArgs just ignored it).
+TEST(ParseArgs, DryRunFlagSetsDryRun) {
+    const auto config = palim::parseArgs({"--dry-run"});
+    EXPECT_TRUE(config.dryRun);
 }
 
 TEST(ParseArgs, UnrecognizedFlagThrows) {

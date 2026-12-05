@@ -141,6 +141,8 @@ Config parseArgs(const std::vector<std::string>& args) {
             config.blurKernelSize = parsePositiveOddInt(arg, nextValue(arg, args, i));
         } else if (arg == "--max-consecutive-grab-failures") {
             config.maxConsecutiveGrabFailures = parseIntAtLeast(arg, nextValue(arg, args, i), 1);
+        } else if (arg == "--dry-run") {
+            config.dryRun = true;
         } else {
             throw std::invalid_argument("unrecognized argument: " + arg);
         }

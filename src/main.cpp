@@ -65,7 +65,7 @@ void printUsage(std::ostream& out) {
            "[--threshold PERCENT] [--stable-ms MS] [--output-dir DIR] "
            "[--frame-history-capacity FRAMES] [--max-commits COUNT] "
            "[--pixel-diff-threshold 0-254] [--blur-kernel-size ODD_PX] "
-           "[--max-consecutive-grab-failures COUNT] [--version] [--help]\n";
+           "[--max-consecutive-grab-failures COUNT] [--dry-run] [--version] [--help]\n";
 }
 }  // namespace
 
@@ -232,15 +232,27 @@ int main(int argc, char** argv) {
         commitQueue.shutdown();
     });
 
-    // --- Storage thread: the only thread that touches disk.
+    // --- Storage thread: the only thread that touches disk. In
+    // --dry-run mode it never even constructs a SnapshotWriter (which
+    // itself creates --output-dir via create_directories the moment it
+    // exists -- a side effect "don't touch disk" has to avoid too, not
+    // just skipping the actual write() calls), so std::optional defers
+    // that until we know dryRun is false.
     std::thread storageThread([&] {
-        palim::SnapshotWriter snapshotWriter(config.outputDir, config.maxCommits);
+        std::optional<palim::SnapshotWriter> snapshotWriter;
+        if (!config.dryRun) {
+            snapshotWriter.emplace(config.outputDir, config.maxCommits);
+        }
         while (true) {
             auto commit = commitQueue.waitAndPop();
             if (!commit) {
                 break;  // processing thread shut the queue down
             }
-            if (snapshotWriter.write(*commit)) {
+            if (config.dryRun) {
+                std::cout << "[dry-run] commit detected, not written\n";
+                continue;
+            }
+            if (snapshotWriter->write(*commit)) {
                 std::cout << "COMMIT saved\n";
             }
             // write() already warns on stderr itself (with the specific

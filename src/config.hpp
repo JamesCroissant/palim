@@ -66,6 +66,18 @@ struct Config {
     // transient grab failures than one on a dedicated host controller,
     // and there was no way to adjust it without recompiling.
     int maxConsecutiveGrabFailures = 30;
+    // When set, the full pipeline still runs -- camera, change
+    // detection, the live preview window, and the "changed: X%"/"CHANGE
+    // DETECTED" console output main.cpp's processing thread already
+    // prints unconditionally -- but the storage thread never
+    // constructs a SnapshotWriter and never touches disk: no
+    // --output-dir directory created, no commits/NNN written. Lets
+    // someone tune --threshold/--pixel-diff-threshold/--blur-kernel-size
+    // against a real camera and room first, the exact workflow those
+    // flags exist to support, without a stream of real (and, until
+    // tuning settles, probably wrong) commits accumulating on disk
+    // while they do it.
+    bool dryRun = false;
 };
 
 // Parses palim's CLI flags into a Config, starting from the defaults
@@ -83,7 +95,8 @@ struct Config {
 // --threshold <percent>, --stable-ms <ms>, --output-dir <path>,
 // --frame-history-capacity <frames>, --max-commits <count>,
 // --pixel-diff-threshold <0-254>, --blur-kernel-size <odd px>,
-// --max-consecutive-grab-failures <count>, --version/-v, --help/-h.
+// --max-consecutive-grab-failures <count>, --dry-run, --version/-v,
+// --help/-h.
 //
 // --help/-h anywhere in `args` short-circuits all of the above: returns
 // immediately with Config::helpRequested == true, without validating
