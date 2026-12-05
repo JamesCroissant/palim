@@ -256,6 +256,7 @@ All of that is configurable via flags instead of recompiling:
 | `--pixel-diff-threshold` | minimum per-pixel intensity difference (after blurring) to count as "changed" -- not `--threshold` above, which is the *fraction* of pixels that then has to cross before the desk counts as "changing" | `25` |
 | `--blur-kernel-size` | Gaussian blur kernel size applied before that pixel comparison, to filter sensor noise and small lighting flicker | `21` |
 | `--max-consecutive-grab-failures` | how many consecutive failed camera grabs the capture thread tolerates before giving up and treating the camera as disconnected | `30` |
+| `--dry-run` | run the full pipeline (camera, detection, live preview, console output) but never touch disk -- no `--output-dir` created, no `commits/NNN` written. For tuning `--threshold`/`--pixel-diff-threshold`/`--blur-kernel-size` against a real camera and room before committing to a real run | off |
 | `--version` / `-v` | print `palim <commit>` (the exact commit this binary was built from) and exit `0` -- takes priority over every other flag except `--help` | — |
 | `--help` / `-h` | print usage and exit `0` -- takes priority over every other flag, valid or not | — |
 
@@ -335,6 +336,7 @@ Sections referenced below are from the original project spec; see
 - [x] `--max-consecutive-grab-failures` exposes the capture thread's camera-disconnect threshold, instead of recompiling (Phase 39)
 - [x] A sample systemd user unit (`packaging/systemd/palim.service`), backing the exit-code design's own `Restart=on-failure`+`SuccessExitStatus=1` story with an actual packaging artifact instead of just a rationale (Phase 40)
 - [x] `--version`/`-v` on both `palim` and `palim-timeline`, reporting the exact commit each binary was built from instead of an unmaintained semantic version (Phase 41)
+- [x] `--dry-run` runs the full pipeline (camera, detection, live preview) without ever touching disk, for tuning detection flags before a real unattended run (Phase 42)
 - [ ] Physical-side "what" changed (object recognition, beyond the bounding box above)
 - [ ] "Possible cause" debugging suggestions
 

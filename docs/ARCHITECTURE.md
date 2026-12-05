@@ -2080,3 +2080,50 @@ check order in both `parseArgs` and `parseTimelineArgs` and got exactly
 `ParseTimelineArgs.HelpFlagTakesPriorityOverVersionFlag` failing,
 nothing else; restored both and reconfirmed the full suite (156 tests)
 green.
+
+## Phase 42: `--dry-run`, so tuning detection doesn't fill disk with real commits
+
+Every detection knob this project has (`--threshold`,
+`--pixel-diff-threshold`, `--blur-kernel-size`) exists because the
+right value depends on the actual camera and room -- but there was no
+way to *watch* detection behave while tuning those knobs without every
+threshold crossing writing a real `commits/NNN/` directory to disk.
+Getting them right meant either tolerating a pile of probably-wrong
+commits accumulating during tuning, or deleting `--output-dir` by hand
+afterward. Comparable tools (motion-detection security software,
+visual-regression diff tools) commonly offer exactly this: a mode that
+runs the real detection pipeline and reports what it sees, without
+committing anything to persistent storage.
+
+Added `Config::dryRun` (default `false`) and the bare `--dry-run` flag
+(no value, same immediate-recognition style `--help`/`--version` use,
+just without their short-circuit-and-return: every other flag still
+gets validated and applied normally). `main.cpp`'s storage thread is
+the only thing that changes: when `dryRun` is set, it never
+constructs a `SnapshotWriter` at all -- not just skips calling
+`write()` on one. This matters because `SnapshotWriter`'s own
+constructor already has a disk side effect of its own
+(`create_directories(outputDir_)`), which "never touch disk" has to
+avoid too, not only the per-commit writes; `std::optional<SnapshotWriter>`
+left unset until `!config.dryRun` is confirmed defers that
+construction (and its side effect) entirely. The capture and
+processing threads, the live preview window, and the existing
+`"changed: X%"`/`"CHANGE DETECTED"` console output are all completely
+unchanged and still run exactly as they do in a real session --
+`--dry-run` only ever silences the storage thread's own disk-facing
+half, replacing `"COMMIT saved"` with `"[dry-run] commit detected, not
+written"`.
+
+**Verified**: added `ParseArgs.DryRunFlagSetsDryRun` and extended
+`ParseArgs.DefaultsWhenNoArgsGiven` to assert `dryRun` defaults to
+`false` -- 156 -> 157 tests, full suite green. Confirmed load-bearing:
+temporarily left `--dry-run` unassigned in `parseArgs` and got exactly
+`ParseArgs.DryRunFlagSetsDryRun` failing, all 35 other `ParseArgs`
+cases still passing; restored and reconfirmed green. `main.cpp`'s own
+storage-thread change isn't exercisable live in this headless
+container (no real camera, no display) the same way `Camera::grab()`
+itself never is -- verified instead with a standalone program running
+the exact `std::optional<SnapshotWriter>`/`dryRun` branch copied from
+`main.cpp`: with `dryRun = true`, `--output-dir`'s directory is never
+created at all; with `dryRun = false`, it is, confirmed both ways
+directly against the real filesystem.
