@@ -2127,3 +2127,29 @@ the exact `std::optional<SnapshotWriter>`/`dryRun` branch copied from
 `main.cpp`: with `dryRun = true`, `--output-dir`'s directory is never
 created at all; with `dryRun = false`, it is, confirmed both ways
 directly against the real filesystem.
+
+## Phase 43: README's exit-code list never mentioned `--version`
+
+Checked README.md's "Exit codes" section fresh against `main.cpp`,
+the same kind of recheck Phase 38 did for the same section: the `0`
+bullet read "a normal exit -- Esc, `Ctrl-C`/`kill`, or `--help`, all
+intentional" -- correct the day it was written, but never updated when
+Phase 41 added `--version`/`-v`, even though `main.cpp` checks
+`config.versionRequested` right alongside `config.helpRequested`
+(confirmed directly: `grep -n "versionRequested\|helpRequested\|return
+0" src/main.cpp` shows both checked before the camera or display are
+ever touched, both returning `0`). `--dry-run` (Phase 42) doesn't
+belong in this same list -- it still runs the full pipeline and exits
+through the normal `0`/`1`/`2` paths, not an immediate no-camera exit
+like `--help`/`--version` -- so only `--version` was actually missing.
+`palim-timeline`'s own `--version` is already documented correctly in
+the separate "Viewing the timeline" section; this was specifically the
+main `palim` binary's exit-code list falling behind.
+
+Added `--version` to the `0` bullet, right after `--help`.
+
+**Verified**: reread the bullet against `main.cpp`'s actual control
+flow -- no longer omits a real exit-`0`-without-opening-the-camera
+path. Documentation-only change; no code touched, so no rebuild was
+needed. The full suite (157 tests) was already confirmed green earlier
+this same session before this fix.
