@@ -25,3 +25,85 @@ jobs:
       - name: Test
         working-directory: build
         run: ctest --output-on-failure
+
+      # ctest above only ever runs palim_tests -- the pure-logic unit
+      # tests -- never the two real compiled binaries (palim,
+      # palim-timeline) themselves, so main()'s own wiring of parseArgs/
+      # parseTimelineArgs (the exact exit code, the "Usage:"/"Argument
+      # error:" text, --version's stdout) has no coverage here at all,
+      # the same gap focus-monitor's own CI closed for its one binary.
+      # This runner is headless (no DISPLAY/WAYLAND_DISPLAY) and has no
+      # camera, so palim itself can only be smoke-tested up through its
+      # own no-display check -- --help/--version/an unrecognized flag/no
+      # args all return before ever touching a camera, which is exactly
+      # as far as this can reach without one. palim-timeline needs
+      # neither a display nor a camera, so its own real-directory
+      # listing path (a nonexistent commits dir reporting none found,
+      # rather than erroring) is reachable here too, unlike palim's own
+      # equivalent.
+      - name: Smoke-test the real binaries
+        working-directory: build
+        run: |
+          ./palim --help
+          echo "palim --help exited 0 as expected"
+
+          # --version reports the exact commit each binary was built
+          # from (see CMakeLists.txt's own comment) -- checked here for
+          # its shape ("<name> <commit>", not the "unknown" fallback),
+          # not an exact hash, since that changes on every commit
+          # including this one. actions/checkout@v4 always leaves a
+          # real .git directory in place (even with its default shallow
+          # fetch), so the `git rev-parse --short HEAD` inside
+          # CMakeLists.txt's own execute_process should never actually
+          # hit that fallback here.
+          palim_version="$(./palim --version)"
+          if ! grep -qE '^palim [0-9a-f]+$' <<< "$palim_version"; then
+            echo "Expected 'palim <commit>', got: $palim_version" >&2
+            exit 1
+          fi
+          echo "palim --version exited 0 with the expected shape"
+
+          set +e
+          output="$(./palim --unrecognized-flag 2>&1)"
+          status=$?
+          set -e
+          if [ "$status" -ne 1 ] || \
+             ! grep -q "Argument error: unrecognized argument: --unrecognized-flag" <<< "$output" || \
+             ! grep -q "^Usage: palim " <<< "$output"; then
+            echo "Expected exit code 1 with an 'Argument error' message and usage text, got status $status and:" >&2
+            echo "$output" >&2
+            exit 1
+          fi
+          echo "palim --unrecognized-flag exited 1 with the expected error and usage text"
+
+          set +e
+          output="$(./palim 2>&1)"
+          status=$?
+          set -e
+          if [ "$status" -ne 1 ] || ! grep -q "no display available" <<< "$output"; then
+            echo "Expected exit code 1 with a 'no display available' message, got status $status and:" >&2
+            echo "$output" >&2
+            exit 1
+          fi
+          echo "palim with no args (headless, no camera) exited 1 with the expected message"
+
+          ./palim-timeline --help
+          echo "palim-timeline --help exited 0 as expected"
+
+          timeline_version="$(./palim-timeline --version)"
+          if ! grep -qE '^palim-timeline [0-9a-f]+$' <<< "$timeline_version"; then
+            echo "Expected 'palim-timeline <commit>', got: $timeline_version" >&2
+            exit 1
+          fi
+          echo "palim-timeline --version exited 0 with the expected shape"
+
+          set +e
+          output="$(./palim-timeline /nonexistent/dir-for-palim-ci 2>&1)"
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ] || ! grep -q "No commits found in" <<< "$output"; then
+            echo "Expected exit code 0 with a 'No commits found' message, got status $status and:" >&2
+            echo "$output" >&2
+            exit 1
+          fi
+          echo "palim-timeline against a nonexistent directory exited 0 with the expected message"
