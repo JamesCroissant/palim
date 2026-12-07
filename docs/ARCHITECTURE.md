@@ -2153,3 +2153,43 @@ flow -- no longer omits a real exit-`0`-without-opening-the-camera
 path. Documentation-only change; no code touched, so no rebuild was
 needed. The full suite (157 tests) was already confirmed green earlier
 this same session before this fix.
+
+## Phase 44: CI never actually ran either real binary, only `palim_tests`
+
+`.github/workflows/build-and-test.yml` configured, built, and ran
+`ctest` -- but `ctest` only ever runs `palim_tests`, the pure-logic
+unit test executable. Neither `palim` nor `palim-timeline` was ever
+invoked by CI at all, so `main()`'s and `timeline_main()`'s own wiring
+of `parseArgs`/`parseTimelineArgs` -- the exact exit code, the
+"Usage:"/"Argument error:" text, `--version`'s stdout -- had no
+coverage here, the same gap this account's sibling project
+focus-monitor already closed for its own single binary (its CI runs
+several smoke tests directly against the compiled executable). Confirmed
+directly: `grep -rn "\./build/palim\|build/palim-timeline" .github/`
+returned nothing before this fix.
+
+This runner is headless (no `DISPLAY`/`WAYLAND_DISPLAY`) and has no
+camera, so `palim` itself can only be smoke-tested up through its own
+no-display check: `--help`, `--version`, an unrecognized flag, and a
+bare no-args run all return before ever touching a camera, which is as
+far as this can reach without one (matching `Camera::grab()`'s own
+long-standing exclusion from this suite). `palim-timeline` needs
+neither a display nor a camera, so its real-directory-listing path is
+reachable here too: pointed at a directory that doesn't exist, it
+correctly reports "No commits found" and exits `0` (not an error,
+since an empty/missing commits directory is a legitimate thing to
+point it at, not a failure) -- confirmed directly against the real
+binary before adding the check.
+
+Added a "Smoke-test the real binaries" CI step exercising all of the
+above against both compiled executables.
+
+**Verified**: ran the exact shell logic now in CI locally against
+both real binaries first, confirming every expected exit code and
+output shape (including that `--version`'s output matches `^palim
+[0-9a-f]+$`/`^palim-timeline [0-9a-f]+$` -- the shape, not an exact
+hash, since that changes on every commit) before adding it to the
+workflow file. No source code changed; the full `ctest` suite (157
+tests) stayed green throughout, confirmed both before and after this
+change, since nothing it exercises touches the CI workflow file at
+all.

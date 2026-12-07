@@ -178,7 +178,14 @@ Runs automatically on every push and pull request via GitHub Actions
 dependencies as the Building section above, then configures, builds,
 and runs the full `ctest` suite -- no camera is available on that
 runner, which is exactly why `Camera::grab()` itself stays out of
-scope for both this suite and CI alike.
+scope for both this suite and CI alike. `ctest` only ever runs
+`palim_tests`, never `palim`/`palim-timeline` themselves, so CI also
+smoke-tests the two real binaries directly: `palim --help`/`--version`,
+an unrecognized flag, and a bare no-args run (this runner has no
+display either, so that's as far as `palim` itself can get without a
+camera); `palim-timeline --help`/`--version` and a nonexistent commits
+directory (reported as "no commits found", not an error, which doesn't
+need a camera or a display either).
 
 ## Running
 
@@ -337,6 +344,7 @@ Sections referenced below are from the original project spec; see
 - [x] A sample systemd user unit (`packaging/systemd/palim.service`), backing the exit-code design's own `Restart=on-failure`+`SuccessExitStatus=1` story with an actual packaging artifact instead of just a rationale (Phase 40)
 - [x] `--version`/`-v` on both `palim` and `palim-timeline`, reporting the exact commit each binary was built from instead of an unmaintained semantic version (Phase 41)
 - [x] `--dry-run` runs the full pipeline (camera, detection, live preview) without ever touching disk, for tuning detection flags before a real unattended run (Phase 42)
+- [x] CI smoke-tests the real `palim`/`palim-timeline` binaries directly (--help/--version/an unrecognized flag/a nonexistent commits directory), not just `palim_tests`'s own unit tests (Phase 44)
 - [ ] Physical-side "what" changed (object recognition, beyond the bounding box above)
 - [ ] "Possible cause" debugging suggestions
 
