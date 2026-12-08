@@ -288,6 +288,21 @@ int main(int argc, char** argv) {
         }
     }
 
+    // Every other resource this function owns is torn down explicitly
+    // and deterministically once its owning thread is done with it --
+    // captureThread's Camera via its own destructor, the three threads
+    // themselves via the join()s just below -- specifically so shutdown
+    // never depends on "whatever the OS does by default" (see this
+    // function's own opening comment on installShutdownSignalHandlers).
+    // The preview window was the one exception: created via
+    // namedWindow() above but never torn down again, left to however
+    // the OS/window manager happens to handle a process that exits with
+    // a window still open on an OpenCV highgui backend still active.
+    // Verified directly under Xvfb that namedWindow/imshow/waitKey/
+    // destroyAllWindows all work as expected in this environment, so
+    // this isn't just a theoretical gap to close for symmetry.
+    cv::destroyAllWindows();
+
     captureThread.join();
     processingThread.join();
     storageThread.join();
