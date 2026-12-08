@@ -2193,3 +2193,40 @@ workflow file. No source code changed; the full `ctest` suite (157
 tests) stayed green throughout, confirmed both before and after this
 change, since nothing it exercises touches the CI workflow file at
 all.
+
+## Phase 45: the preview window was the one resource `main()` never tore down explicitly
+
+`main()`'s own comments are explicit about why shutdown matters:
+`installShutdownSignalHandlers()`'s comment says a signal now "joins
+all three threads cleanly instead of corrupting whatever commit was in
+progress," and every resource this function owns backs that up by
+being torn down deterministically rather than left to however the OS
+happens to handle an exiting process -- the capture thread's `Camera`
+via its own destructor (closes the V4L2 fd, `munmap`s every buffer),
+the three worker threads via explicit `join()`s. The one exception:
+`cv::namedWindow()` opens the preview window, but nothing ever calls
+`cv::destroyWindow()`/`destroyAllWindows()` again before `main()`
+returns -- the window (and whatever state its highgui backend holds
+for it) was left to implicit process-exit cleanup, not the same
+explicit, deterministic teardown every other resource here gets.
+
+Confirmed this gap is real, not just a theoretical asymmetry: `grep
+-rn "destroyWindow\|destroyAllWindows" src/ tests/` returned nothing
+anywhere in the codebase before this fix.
+
+Added `cv::destroyAllWindows()` right after the main thread's own GUI
+loop exits, before the three `join()`s -- torn down exactly when the
+thread that owns it is done with it, the same timing every other
+resource here already uses.
+
+**Verified**: this runner has no camera and no real `DISPLAY`, so the
+full pipeline (camera open -> worker threads -> this exact line)
+can't run end to end here, the same long-standing limit `Camera::
+grab()` and the display check have always had. But `namedWindow`/
+`imshow`/`waitKey`/`destroyAllWindows` themselves don't need a camera
+to exercise -- confirmed directly under `Xvfb` (available in this
+container) with a standalone program running that exact call sequence
+against a virtual display: all four calls completed cleanly, including
+`destroyAllWindows()` itself. No code outside this one call site
+changed; the full `ctest` suite (157 tests) stayed green, unaffected
+since nothing in it touches a GUI window.
