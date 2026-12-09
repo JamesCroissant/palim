@@ -2230,3 +2230,50 @@ against a virtual display: all four calls completed cleanly, including
 `destroyAllWindows()` itself. No code outside this one call site
 changed; the full `ctest` suite (157 tests) stayed green, unaffected
 since nothing in it touches a GUI window.
+
+## Phase 46: an implausible `width`/`height` in `metadata.json` overflowed the cast that reads it back
+
+`commit_metadata.cpp`'s own doc comment already sets the bar for this
+file: it's "just enough string-searching to read our own fixed schema
+back out," built to degrade gracefully on a torn or hand-edited
+`metadata.json` rather than crash whatever's reading it. `extractDouble()`
+holds up that bar for itself -- a `try`/`catch` around `std::stod` falls
+back to `0.0` on anything it can't parse -- but `readCommitMetadata()`'s
+two callers, `m.width = static_cast<int>(extractDouble(json, "width"))`
+and the same for `height`, narrow that `double` straight into an `int`
+with no check in between. `std::stod` has no concept of "too big for an
+`int`": `"width": 1e300` and `"width": nan` both parse as a clean,
+finite-looking (for `nan`, not even finite, just no-exception) `double`,
+and only the narrowing `static_cast<int>` right after fails -- undefined
+behavior, not a bounds-checked fallback.
+
+Confirmed this gap is real with a standalone repro built against
+`-fsanitize=float-cast-overflow`: a `metadata.json` with `"width": 1e300`
+produced `commit_metadata.cpp:193:45: runtime error: 1e+300 is outside
+the range of representable values of type 'int'` before this fix, with
+no exception and no fallback -- the exact same shape of bug this
+account's other two projects (`focus-monitor`'s `--stats` cast,
+`os-practice`'s `va_arg` mismatch) already turned up this week, just on
+a hand-rolled JSON reader's `width`/`height` fields instead of a stats
+counter or a syscall argument. `extractOptionalInt()` (used for
+exposure/gain/white-balance) doesn't share the gap: it goes through
+`std::stoi`, which throws `std::out_of_range` -- already caught -- for
+anything outside `int`'s range, so it was never in scope for this fix.
+
+Added `extractBoundedInt()`, which calls `extractDouble()` and then
+checks `std::isfinite()` and both ends of `int`'s range before the
+narrowing cast, falling back to `0` otherwise -- the same
+malformed-input-gets-a-default convention `extractDouble()` itself
+already uses. `m.width`/`m.height` now go through it instead of a bare
+`static_cast<int>`.
+
+**Verified**: two new tests (`ImplausibleWidthFallsBackToZeroInsteadOfOverflowing`
+for `1e300`, `NonFiniteWidthAndHeightFallBackToZero` for `nan`/`-inf`)
+confirm the fallback, with a well-formed sibling field on the other
+dimension in each case to confirm this is a per-field fallback, not a
+whole-document failure. Confirmed these tests are load-bearing by
+temporarily gutting `extractBoundedInt()`'s check back to a no-op: only
+those two tests failed, nothing else, then restored the real check and
+reconfirmed all 159 tests green. Re-ran the `-fsanitize=float-cast-overflow`
+repro against the fixed code: no warning, `width` falls back to `0`
+while a valid sibling `height` still parses correctly.

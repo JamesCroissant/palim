@@ -345,6 +345,7 @@ Sections referenced below are from the original project spec; see
 - [x] `--version`/`-v` on both `palim` and `palim-timeline`, reporting the exact commit each binary was built from instead of an unmaintained semantic version (Phase 41)
 - [x] `--dry-run` runs the full pipeline (camera, detection, live preview) without ever touching disk, for tuning detection flags before a real unattended run (Phase 42)
 - [x] CI smoke-tests the real `palim`/`palim-timeline` binaries directly (--help/--version/an unrecognized flag/a nonexistent commits directory), not just `palim_tests`'s own unit tests (Phase 44)
+- [x] An implausible `width`/`height` in a hand-edited `metadata.json` (far outside `int`'s range, or `nan`/`inf`) falls back to `0` instead of overflowing the narrowing cast that reads it back (Phase 46)
 - [ ] Physical-side "what" changed (object recognition, beyond the bounding box above)
 - [ ] "Possible cause" debugging suggestions
 
