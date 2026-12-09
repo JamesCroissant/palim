@@ -206,6 +206,65 @@ TEST_F(CommitMetadataTest, FieldTornMidWriteParsesAsMissingInsteadOfThrowing) {
     EXPECT_EQ(*m->exposureAbsolute, 220);
 }
 
+// width/height are the only two fields extractDouble() feeds into a
+// narrowing static_cast<int> (exposure/gain/white-balance go through
+// extractOptionalInt's own std::stoi, which already throws -- and gets
+// caught -- for anything outside int's range). std::stod happily parses
+// "1e300" as a clean, finite, no-exception double, so it reaches that
+// cast unchecked -- confirmed directly with -fsanitize=float-cast-overflow
+// flagging exactly this before extractBoundedInt existed. A
+// well-formed sibling field on either side confirms this is a per-field
+// fallback, not a whole-document failure.
+TEST_F(CommitMetadataTest, ImplausibleWidthFallsBackToZeroInsteadOfOverflowing) {
+    writeMetadata(R"({
+  "timestamp": "2026-09-16T00:52:13",
+  "change_score": 42.5,
+  "sharpness_score": 1201.63,
+  "camera": {
+    "width": 1e300,
+    "height": 720,
+    "exposure_auto": null,
+    "exposure_absolute": null,
+    "gain": null,
+    "white_balance_auto": null,
+    "white_balance_temperature": null
+  },
+  "git": {"available": false}
+})");
+
+    auto m = palim::readCommitMetadata(dir);
+    ASSERT_TRUE(m.has_value());
+    EXPECT_EQ(m->width, 0);
+    EXPECT_EQ(m->height, 720);
+}
+
+// std::stod also parses "nan"/"-inf" as a clean, no-exception success --
+// neither is representable as an int at all, so both need the same
+// isfinite() guard as the implausibly-large case above, not just a
+// range check.
+TEST_F(CommitMetadataTest, NonFiniteWidthAndHeightFallBackToZero) {
+    writeMetadata(R"({
+  "timestamp": "2026-09-16T00:52:13",
+  "change_score": 42.5,
+  "sharpness_score": 1201.63,
+  "camera": {
+    "width": nan,
+    "height": -inf,
+    "exposure_auto": null,
+    "exposure_absolute": null,
+    "gain": null,
+    "white_balance_auto": null,
+    "white_balance_temperature": null
+  },
+  "git": {"available": false}
+})");
+
+    auto m = palim::readCommitMetadata(dir);
+    ASSERT_TRUE(m.has_value());
+    EXPECT_EQ(m->width, 0);
+    EXPECT_EQ(m->height, 0);
+}
+
 // SnapshotWriter's jsonEscape() writes a literal trailing backslash as
 // two backslashes ("\\" in the JSON source). The old escape-skip logic
 // only looked at the single character right before a candidate closing

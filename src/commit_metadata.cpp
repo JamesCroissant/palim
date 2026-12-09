@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <fstream>
+#include <limits>
 #include <sstream>
 
 namespace palim {
@@ -129,6 +131,30 @@ double extractDouble(const std::string& json, const std::string& key) {
     }
 }
 
+// extractDouble() above returns std::stod's result verbatim, with no
+// isfinite or range check -- fine for changeScore/sharpnessScore, which
+// stay doubles all the way through, but width/height (the only two
+// callers that narrow the result to int, below) need more: a
+// "width" field that's finite but far outside int's range, or
+// nan/inf (std::stod parses both as a clean, no-exception "success",
+// same hazard config.h-style timing flags in this account's sibling
+// projects already guard against), overflows static_cast<int> --
+// undefined behavior, not just a weird dimension. Confirmed directly
+// with -fsanitize=float-cast-overflow: a "width": 1e300 field passes
+// extractDouble() cleanly (a valid, finite double) and only overflows
+// on the narrowing cast right after it. Malformed input here means a
+// hand-edited or corrupted metadata.json, not a real width/height this
+// program ever wrote itself -- falls back to 0, the same convention
+// extractDouble's own try/catch already uses.
+int extractBoundedInt(const std::string& json, const std::string& key) {
+    const double value = extractDouble(json, key);
+    if (!std::isfinite(value) || value < static_cast<double>(std::numeric_limits<int>::min()) ||
+        value > static_cast<double>(std::numeric_limits<int>::max())) {
+        return 0;
+    }
+    return static_cast<int>(value);
+}
+
 std::optional<ChangedRegion> extractChangedRegion(const std::string& json) {
     // All four or none: "changed_region" is written as either a whole
     // object or the single token `null` (see SnapshotWriter), never
@@ -190,8 +216,8 @@ std::optional<CommitMetadata> readCommitMetadata(const std::filesystem::path& co
     m.changeScore = extractDouble(json, "change_score");
     m.sharpnessScore = extractDouble(json, "sharpness_score");
     m.changedRegion = extractChangedRegion(json);
-    m.width = static_cast<int>(extractDouble(json, "width"));
-    m.height = static_cast<int>(extractDouble(json, "height"));
+    m.width = extractBoundedInt(json, "width");
+    m.height = extractBoundedInt(json, "height");
     m.exposureAuto = extractOptionalInt(json, "exposure_auto");
     m.exposureAbsolute = extractOptionalInt(json, "exposure_absolute");
     m.gain = extractOptionalInt(json, "gain");
