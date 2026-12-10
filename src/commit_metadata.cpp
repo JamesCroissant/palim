@@ -146,9 +146,22 @@ double extractDouble(const std::string& json, const std::string& key) {
 // hand-edited or corrupted metadata.json, not a real width/height this
 // program ever wrote itself -- falls back to 0, the same convention
 // extractDouble's own try/catch already uses.
+//
+// Beyond that overflow hazard, this also rejects anything <= 0: both
+// call sites are camera dimensions, and Config's own CLI-side
+// validation (parseIntAtLeast(..., 1), see config.cpp) already
+// guarantees every width/height this program itself ever writes is
+// strictly positive -- there's no real capture that was ever "0x480"
+// or "-100x480", only a hand-edited or corrupted field could produce
+// one. Without this, such a value sailed through the overflow check
+// above just as cleanly as a real resolution (it's finite and well
+// within int's range), surfacing as a nonsensical negative or
+// zero dimension in palim-timeline's output instead of the same "this
+// field doesn't make sense" fallback the overflow/non-finite cases
+// already get.
 int extractBoundedInt(const std::string& json, const std::string& key) {
     const double value = extractDouble(json, key);
-    if (!std::isfinite(value) || value < static_cast<double>(std::numeric_limits<int>::min()) ||
+    if (!std::isfinite(value) || value <= 0.0 ||
         value > static_cast<double>(std::numeric_limits<int>::max())) {
         return 0;
     }

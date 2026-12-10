@@ -265,6 +265,36 @@ TEST_F(CommitMetadataTest, NonFiniteWidthAndHeightFallBackToZero) {
     EXPECT_EQ(m->height, 0);
 }
 
+// Config's own CLI-side validation (parseIntAtLeast(..., 1), config.cpp)
+// guarantees every width/height this program itself ever writes is
+// strictly positive -- a value <= 0 is just as implausible a camera
+// dimension as the non-finite/overflowing cases above, even though it's
+// perfectly finite and well within int's range, so it needs the same
+// fallback-to-zero treatment rather than sailing through as a real
+// (negative or zero) resolution.
+TEST_F(CommitMetadataTest, NonPositiveWidthAndHeightFallBackToZero) {
+    writeMetadata(R"({
+  "timestamp": "2026-09-16T00:52:13",
+  "change_score": 42.5,
+  "sharpness_score": 1201.63,
+  "camera": {
+    "width": -100,
+    "height": 0,
+    "exposure_auto": null,
+    "exposure_absolute": null,
+    "gain": null,
+    "white_balance_auto": null,
+    "white_balance_temperature": null
+  },
+  "git": {"available": false}
+})");
+
+    auto m = palim::readCommitMetadata(dir);
+    ASSERT_TRUE(m.has_value());
+    EXPECT_EQ(m->width, 0);
+    EXPECT_EQ(m->height, 0);
+}
+
 // SnapshotWriter's jsonEscape() writes a literal trailing backslash as
 // two backslashes ("\\" in the JSON source). The old escape-skip logic
 // only looked at the single character right before a candidate closing

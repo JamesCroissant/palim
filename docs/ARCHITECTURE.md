@@ -2277,3 +2277,48 @@ those two tests failed, nothing else, then restored the real check and
 reconfirmed all 159 tests green. Re-ran the `-fsanitize=float-cast-overflow`
 repro against the fixed code: no warning, `width` falls back to `0`
 while a valid sibling `height` still parses correctly.
+
+## Phase 47: `extractBoundedInt()` guarded against overflow, but not against a nonsensical sign
+
+Phase 46 closed the undefined-behavior gap in `extractBoundedInt()`
+(`commit_metadata.cpp`): a `width`/`height` field too large, too small,
+or non-finite to fit in an `int` now falls back to `0` instead of
+overflowing the narrowing cast. But that fix only ever checked
+*representability* -- whether the value fits in `int` at all -- not
+*plausibility*. `-100` and `0` are both ordinary, perfectly
+representable `int`s, so both sailed straight through unchanged, even
+though neither is a width or height this program could ever actually
+have captured: `Config`'s own CLI-side validation
+(`parseIntAtLeast(..., 1)`, `config.cpp`) already requires `--width`/
+`--height` to be `>= 1`, so every real camera resolution `palim` itself
+ever writes to `metadata.json` is strictly positive. A hand-edited or
+corrupted field with `"width": -100` or `"width": 0` has no real-capture
+explanation at all, yet `readCommitMetadata()` read it back as a
+literal, equally nonsensical dimension -- `palim-timeline` would happily
+print `camera: -100x480`.
+
+This is the same shape of gap Phase 46 itself closed for the overflow
+case, just one level up: a value that passes a necessary check (fits in
+`int`) without passing a *sufficient* one (is actually a plausible value
+for this specific field). `extractDouble()`'s own `changeScore`/
+`sharpnessScore` callers are rightly left unbounded (see Phase 46's own
+comment -- they stay doubles all the way through, with no narrowing
+cast and no known valid range to check against), but `width`/`height`
+specifically have both: a known range (positive) and a narrowing cast
+downstream, which is exactly what makes a plausibility check both
+possible and worthwhile here, unlike the two score fields.
+
+Added one more condition to `extractBoundedInt()`: `value <= 0.0`
+now falls back to `0`, same as the overflow/non-finite cases, right
+alongside them rather than as a separate check -- all three are the
+same question ("is this a value `width`/`height` could ever actually
+be?"), just three different ways to fail it.
+
+**Verified**: `NonPositiveWidthAndHeightFallBackToZero` covers `"width":
+-100` and `"height": 0` together, confirming both the negative and the
+exactly-zero case fall back correctly with no cross-field interference.
+Confirmed load-bearing by temporarily relaxing the new check back to
+Phase 46's original overflow-only condition: exactly this one test
+failed, all 159 others (including both of Phase 46's own tests) stayed
+green; restored the real check and reconfirmed the full suite (now 160
+tests) green.
