@@ -2322,3 +2322,52 @@ Phase 46's original overflow-only condition: exactly this one test
 failed, all 159 others (including both of Phase 46's own tests) stayed
 green; restored the real check and reconfirmed the full suite (now 160
 tests) green.
+
+## Phase 48: `grab()` indexed `buffers_` with a driver-reported value it never checked
+
+Phase 46/47 closed two narrowing-cast overflow gaps in
+`commit_metadata.cpp`, both of the same shape: a value read from
+somewhere outside this process (a hand-edited JSON field) reaching a
+memory-unsafe operation (a narrowing cast) without first being checked
+against what that operation can actually survive. `camera.cpp`'s
+`grab()` had the identical shape, just a level more severe: after
+`VIDIOC_DQBUF` hands back a filled buffer, `grab()` reads the kernel's
+own `buf.index` -- which buffer, of the ones `mapBuffers()`/
+`queueAllBuffers()` originally handed to the driver, this one is -- and
+uses it directly as `buffers_[buf.index]`, a bare `vector::operator[]`
+with no bounds check of its own.
+
+Under a conformant V4L2 driver, `buf.index` can only ever be one of the
+indices this process itself handed the driver in the first place (`0`
+through `buffers_.size() - 1`), so this has never been observed to
+misbehave. But that guarantee comes entirely from driver correctness,
+not from anything this code itself verifies -- the same gap Phase
+46/47's `width`/`height` fields had before `extractBoundedInt()`
+existed, just trusting a buggy or corrupted driver's own ioctl reply
+instead of a hand-edited file. Where the metadata.json case overflows a
+narrowing cast (undefined behavior on the arithmetic), an out-of-range
+`buf.index` here is worse: an out-of-bounds vector read, undefined
+behavior on the memory access itself, reachable on literally the very
+first `grab()` call rather than needing a hand-edited file to trigger
+it.
+
+Added a bounds check right after `VIDIOC_DQBUF` succeeds and before
+`buf.index` is used for anything: `buf.index >= buffers_.size()` logs
+the out-of-range index and returns `std::nullopt`, the same failure
+shape `grab()` already returns for a failed `VIDIOC_DQBUF`/`VIDIOC_QBUF`
+just above and below it. There's no driver state worth trying to
+recover here (the index itself is what isn't trusted, so there's
+nothing safe to requeue), but returning `nullopt` still feeds into
+`main.cpp`'s existing `ConsecutiveFailureGuard` the same way those
+other failures do -- a driver that keeps doing this is still caught and
+reported as a disconnect, rather than this process silently reading
+out-of-bounds memory or crashing outright on the first occurrence.
+
+**Verified**: `grab()`'s driver interaction has never been unit-testable
+here (see `test_camera.cpp`'s own comment -- no `/dev/video0` in this
+container, and `Camera` talks to real ioctl()/mmap() calls with no mock
+seam to inject a bad `buf.index` through), so this is verified by code
+review rather than a new test, the same limitation every other
+`grab()`-internals change in this file has always had. Full `ctest`
+suite (160 tests) stays green and unaffected, since nothing in it
+exercises this code path.

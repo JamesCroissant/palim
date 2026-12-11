@@ -215,6 +215,31 @@ std::optional<cv::Mat> Camera::grab() {
         return std::nullopt;
     }
 
+    // buf.index is the driver's own answer to "which of the buffers you
+    // mapped is this": a conformant driver only ever hands back one of
+    // the indices requestBuffers()/mapBuffers() originally gave it
+    // (0..buffers_.size()-1), the same range buf.index was set to in
+    // queueAllBuffers() above. But it's still a value this process reads
+    // from the kernel rather than computes itself, and buffers_[buf.index]
+    // below is a bare vector::operator[] with no bounds check of its own
+    // -- a buggy or corrupted driver returning anything else turns straight
+    // into an out-of-bounds read (undefined behavior, not just a wrong
+    // frame), the same "don't trust an externally-sourced value past a
+    // memory-unsafe use without checking it first" gap this account's
+    // other projects have already had to close this same week, just for a
+    // narrowing cast there instead of an index here. There's no driver
+    // state to recover by requeuing this specific buf -- its index is the
+    // very thing not trusted -- so this is reported as a plain failed
+    // grab(), the same as a failed VIDIOC_DQBUF just above: it feeds into
+    // main.cpp's existing ConsecutiveFailureGuard, so a driver that keeps
+    // doing this is still caught and reported as a disconnect rather than
+    // silently corrupting memory or crashing on the very first occurrence.
+    if (buf.index >= buffers_.size()) {
+        std::cerr << "Camera: VIDIOC_DQBUF returned out-of-range buffer index " << buf.index << " (have "
+                   << buffers_.size() << " buffers)\n";
+        return std::nullopt;
+    }
+
     // Wrap the driver's buffer without copying, then immediately convert
     // (which does copy, into a Mat we allocate and own) — we must not
     // touch this memory again after VIDIOC_QBUF hands it back below.
