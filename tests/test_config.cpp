@@ -1,8 +1,28 @@
 #include <gtest/gtest.h>
 
+#include <filesystem>
+#include <fstream>
+#include <string>
+
 #include "config.hpp"
 
 namespace {
+
+// RAII helper for the --config tests below that need a real file on
+// disk -- parseArgs's own file-reading path (readConfigFileArgs) can't
+// be exercised any other way.
+class TempConfigFile {
+ public:
+    explicit TempConfigFile(const std::string& contents)
+        : path_(std::filesystem::temp_directory_path() / "palim_test_config.conf") {
+        std::ofstream(path_) << contents;
+    }
+    ~TempConfigFile() { std::filesystem::remove(path_); }
+    std::string path() const { return path_.string(); }
+
+ private:
+    std::filesystem::path path_;
+};
 
 TEST(ParseArgs, DefaultsWhenNoArgsGiven) {
     const auto config = palim::parseArgs({});
@@ -257,6 +277,54 @@ TEST(ParseArgs, NonFiniteOrNegativeThresholdThrows) {
 TEST(ParseArgs, ZeroThresholdIsAccepted) {
     const auto config = palim::parseArgs({"--threshold", "0"});
     EXPECT_DOUBLE_EQ(config.changeThresholdPercent, 0.0);
+}
+
+TEST(ParseArgs, ConfigFileSetsValuesAsIfTheyWereOnTheCommandLine) {
+    const TempConfigFile config("--width 640\n--height 480\n");
+    const auto result = palim::parseArgs({"--config", config.path()});
+    EXPECT_EQ(result.width, 640);
+    EXPECT_EQ(result.height, 480);
+}
+
+// '#' starts a comment to the end of its line, even right after real
+// content on the same line, and blank lines (or lines that are nothing
+// but a comment) contribute no tokens at all.
+TEST(ParseArgs, ConfigFileCommentsAndBlankLinesAreIgnored) {
+    const TempConfigFile config(
+        "# a full-line comment\n"
+        "\n"
+        "--width 800  # inline comment after a real setting\n"
+        "   \n");
+    const auto result = palim::parseArgs({"--config", config.path()});
+    EXPECT_EQ(result.width, 800);
+}
+
+// A flag typed on the actual command line always wins over the same
+// flag set inside --config's file, regardless of which side of
+// --config it appears on.
+TEST(ParseArgs, CommandLineFlagOverridesTheSameFlagInTheConfigFile) {
+    const TempConfigFile config("--width 640\n");
+    const auto afterConfig = palim::parseArgs({"--config", config.path(), "--width", "1920"});
+    EXPECT_EQ(afterConfig.width, 1920);
+    const auto beforeConfig = palim::parseArgs({"--width", "1920", "--config", config.path()});
+    EXPECT_EQ(beforeConfig.width, 1920);
+}
+
+TEST(ParseArgs, MissingConfigFileThrows) {
+    EXPECT_THROW(palim::parseArgs({"--config", "/nonexistent/palim_test.conf"}), std::invalid_argument);
+}
+
+TEST(ParseArgs, ConfigFlagMissingItsValueThrows) {
+    EXPECT_THROW(palim::parseArgs({"--config"}), std::invalid_argument);
+}
+
+// An unrecognized flag inside the config file is rejected the exact
+// same way an unrecognized flag on the real command line already is --
+// no separate validation path, since the file's tokens flow through the
+// same main loop.
+TEST(ParseArgs, UnknownFlagInsideConfigFileThrows) {
+    const TempConfigFile config("--not-a-real-flag\n");
+    EXPECT_THROW(palim::parseArgs({"--config", config.path()}), std::invalid_argument);
 }
 
 }  // namespace

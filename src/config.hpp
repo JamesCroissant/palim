@@ -83,28 +83,38 @@ struct Config {
 // Parses palim's CLI flags into a Config, starting from the defaults
 // above. Throws std::invalid_argument (with a human-readable message)
 // on an unrecognized flag, a missing value, a value that fails to parse
-// as the expected type, or one that parses but is out of range
+// as the expected type, a value that parses but is out of range
 // (--width/--height/--frame-history-capacity/--max-commits <= 0,
 // --stable-ms < 0, --threshold non-finite or negative,
 // --pixel-diff-threshold outside 0-254, --blur-kernel-size not a
 // positive odd integer -- see config.cpp's
 // parseIntAtLeast/parseNonNegativeFiniteDouble/parseIntInRange/
-// parsePositiveOddInt).
+// parsePositiveOddInt), or a --config path that can't be opened.
 //
 // Supported flags: --device <path>, --width <px>, --height <px>,
 // --threshold <percent>, --stable-ms <ms>, --output-dir <path>,
 // --frame-history-capacity <frames>, --max-commits <count>,
 // --pixel-diff-threshold <0-254>, --blur-kernel-size <odd px>,
-// --max-consecutive-grab-failures <count>, --dry-run, --version/-v,
-// --help/-h.
+// --max-consecutive-grab-failures <count>, --dry-run, --config <path>,
+// --version/-v, --help/-h.
+//
+// --config PATH reads that file (one flag, and its value if any, per
+// non-blank/non-comment line -- see config.cpp's readConfigFileArgs)
+// and merges its tokens in before the rest of `args`, so every flag it
+// sets behaves exactly as if it had been typed on the real command line
+// at that position. Since a repeated flag already just overwrites its
+// earlier value as the main loop below scans left to right, any of the
+// same flags that actually appear later in `args` (i.e. on the real
+// command line, not inside the file) silently take priority over the
+// file's own setting, with no separate override mechanism needed.
 //
 // --help/-h anywhere in `args` short-circuits all of the above: returns
 // immediately with Config::helpRequested == true, without validating
-// (or even looking at) anything else in `args` and without ever
-// throwing, regardless of what else is present. --version/-v gets the
-// same treatment (Config::versionRequested == true, nothing else
-// inspected), checked in its own pass right after --help's so --help
-// still wins if both are somehow passed together.
+// (or even looking at) anything else in `args` -- including --config --
+// and without ever throwing, regardless of what else is present.
+// --version/-v gets the same treatment (Config::versionRequested ==
+// true, nothing else inspected), checked in its own pass right after
+// --help's so --help still wins if both are somehow passed together.
 Config parseArgs(const std::vector<std::string>& args);
 
 }  // namespace palim

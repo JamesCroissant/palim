@@ -2371,3 +2371,55 @@ review rather than a new test, the same limitation every other
 `grab()`-internals change in this file has always had. Full `ctest`
 suite (160 tests) stays green and unaffected, since nothing in it
 exercises this code path.
+
+## Phase 49: every setting lived only on the command line, with no way to persist a preferred set of them
+
+Every field in `Config` had been a command-line-only flag since
+`config.hpp`/`config.cpp` were first pulled out of `main.cpp`'s
+hardcoded constants -- there was no way to keep a preferred set of
+values (a device path that's always the same on one machine, thresholds
+tuned for one desk and one camera, an output directory someone always
+uses) without retyping the same flags on every run, or wrapping the
+binary in a shell alias or script of one's own. A sibling project in
+this account (focus-monitor) had the exact same gap in its own,
+differently-shaped CLI config and closed it with a `--config PATH` flag
+the same day; palim's `Config`/`parseArgs()` turned out to have an
+equally real, equally environment-dependent set of settings
+(`--device`, `--width`/`--height`, `--threshold`, `--pixel-diff-threshold`,
+`--blur-kernel-size`, ...) with no file-based equivalent either.
+
+Added `readConfigFileArgs()` in `config.cpp`: reads a plain text file
+and flattens it into the same whitespace-separated token list
+`parseArgs()`'s own main loop already expects from `argv`. `#` starts a
+comment that runs to the end of its line, even following real content
+on the same line, so a setting can be annotated inline; a blank or
+comment-only line contributes no tokens. `--config PATH` is pulled out
+of the real `args` before the main loop ever sees it, and the file's
+own tokens are spliced in at the front of what's left -- so a
+same-named flag that actually appears later, on the real command line,
+still wins, for free, via the exact "last flag wins" rule a repeated
+CLI flag already has (the main loop just overwrites `Config`'s field
+again); no separate override mechanism needed. A missing or unreadable
+`--config` path throws `std::invalid_argument`, the same treatment
+every other bad argument here already gets. `--help`/`-h` and
+`--version`/`-v` still short-circuit everything before `--config` is
+even looked at, unchanged from before.
+
+Added six `ParseArgs` tests in `tests/test_config.cpp` (file settings
+applied, comments/blank lines ignored, command-line override in both
+argument orders, a missing file, `--config` missing its own value, and
+an unrecognized flag inside the file rejected the same way one on the
+command line already is), using a small `TempConfigFile` RAII helper to
+write the file each test needs.
+
+**Verified**: temporarily disabled the token splice (while still
+reading and discarding the file, so `readConfigFileArgs()` itself still
+ran) and got exactly the three tests that depend on the file's own
+tokens actually applying fail (`ConfigFileSetsValuesAsIfTheyWereOnTheCommandLine`,
+`ConfigFileCommentsAndBlankLinesAreIgnored`, `UnknownFlagInsideConfigFileThrows`)
+-- the override/missing-file/missing-value tests correctly kept
+passing, since none of them depend on the splice itself. Restored and
+reconfirmed the full `ctest` suite (166 tests) green. Also manually
+smoke-tested the real `palim` binary directly (a config file setting
+`--width`/`--height`/`--dry-run`, a missing file, `--config` with no
+value) before trusting the unit tests alone.

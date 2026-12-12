@@ -1,6 +1,8 @@
 #include "config.hpp"
 
 #include <cmath>
+#include <fstream>
+#include <sstream>
 #include <stdexcept>
 
 namespace palim {
@@ -92,6 +94,36 @@ const std::string& nextValue(const std::string& flag, const std::vector<std::str
     return args[++i];
 }
 
+// Reads --config PATH's file and flattens it into the same whitespace-
+// separated token list parseArgs's own main loop already expects from
+// argv -- so --device/--width/--threshold/etc. behave identically
+// whether they came from a file or the real command line, with no new
+// parsing logic of their own. '#' starts a comment that runs to the end
+// of its line (even following real content on the same line, so a
+// setting can be annotated inline); a line that's empty or all comment
+// after that contributes no tokens. Throws std::invalid_argument if the
+// file can't be opened -- a missing or misspelled --config path should
+// be a clear, immediate error, the same treatment every other bad
+// argument here already gets, not an empty, silently-ignored config.
+std::vector<std::string> readConfigFileArgs(const std::string& path) {
+    std::ifstream in(path);
+    if (!in) {
+        throw std::invalid_argument("could not open config file: " + path);
+    }
+    std::vector<std::string> tokens;
+    std::string line;
+    while (std::getline(in, line)) {
+        const auto commentStart = line.find('#');
+        const std::string content = commentStart == std::string::npos ? line : line.substr(0, commentStart);
+        std::istringstream lineStream(content);
+        std::string token;
+        while (lineStream >> token) {
+            tokens.push_back(token);
+        }
+    }
+    return tokens;
+}
+
 }  // namespace
 
 Config parseArgs(const std::vector<std::string>& args) {
@@ -115,32 +147,64 @@ Config parseArgs(const std::vector<std::string>& args) {
         }
     }
 
-    for (std::size_t i = 0; i < args.size(); ++i) {
-        const std::string& arg = args[i];
+    // --config PATH is pulled out of `args` here, before the main loop
+    // below ever sees it, so that loop needs no special case for it at
+    // all: `effectiveArgs` is just `args` with every "--config PATH"
+    // pair removed and the config file's own tokens (if any) spliced in
+    // at the front, in file order, ahead of everything that's left of
+    // the real command line. Since a repeated flag already just
+    // overwrites its earlier value as this loop scans left to right,
+    // that ordering alone gives any same-named flag that actually
+    // appears later in `args` (i.e. on the real command line, not
+    // inside the file) priority over the file's own setting, with no
+    // separate override mechanism needed. A --config inside the file
+    // itself isn't given any special recursive handling -- it simply
+    // reaches the main loop as an ordinary unrecognized flag and is
+    // rejected the same way any other unknown flag is.
+    std::vector<std::string> effectiveArgs;
+    {
+        std::string configPath;
+        bool haveConfigFlag = false;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            if (args[i] == "--config") {
+                configPath = nextValue(args[i], args, i);
+                haveConfigFlag = true;
+                continue;
+            }
+            effectiveArgs.push_back(args[i]);
+        }
+        if (haveConfigFlag) {
+            const auto fileArgs = readConfigFileArgs(configPath);
+            effectiveArgs.insert(effectiveArgs.begin(), fileArgs.begin(), fileArgs.end());
+        }
+    }
+
+    for (std::size_t i = 0; i < effectiveArgs.size(); ++i) {
+        const std::string& arg = effectiveArgs[i];
 
         if (arg == "--device") {
-            config.devicePath = nextValue(arg, args, i);
+            config.devicePath = nextValue(arg, effectiveArgs, i);
         } else if (arg == "--width") {
-            config.width = parseIntAtLeast(arg, nextValue(arg, args, i), 1);
+            config.width = parseIntAtLeast(arg, nextValue(arg, effectiveArgs, i), 1);
         } else if (arg == "--height") {
-            config.height = parseIntAtLeast(arg, nextValue(arg, args, i), 1);
+            config.height = parseIntAtLeast(arg, nextValue(arg, effectiveArgs, i), 1);
         } else if (arg == "--threshold") {
-            config.changeThresholdPercent = parseNonNegativeFiniteDouble(arg, nextValue(arg, args, i));
+            config.changeThresholdPercent = parseNonNegativeFiniteDouble(arg, nextValue(arg, effectiveArgs, i));
         } else if (arg == "--stable-ms") {
             config.stableDuration =
-                std::chrono::milliseconds(parseIntAtLeast(arg, nextValue(arg, args, i), 0));
+                std::chrono::milliseconds(parseIntAtLeast(arg, nextValue(arg, effectiveArgs, i), 0));
         } else if (arg == "--output-dir") {
-            config.outputDir = nextValue(arg, args, i);
+            config.outputDir = nextValue(arg, effectiveArgs, i);
         } else if (arg == "--frame-history-capacity") {
-            config.frameHistoryCapacity = parseIntAtLeast(arg, nextValue(arg, args, i), 1);
+            config.frameHistoryCapacity = parseIntAtLeast(arg, nextValue(arg, effectiveArgs, i), 1);
         } else if (arg == "--max-commits") {
-            config.maxCommits = parseIntAtLeast(arg, nextValue(arg, args, i), 1);
+            config.maxCommits = parseIntAtLeast(arg, nextValue(arg, effectiveArgs, i), 1);
         } else if (arg == "--pixel-diff-threshold") {
-            config.pixelDiffThreshold = parseIntInRange(arg, nextValue(arg, args, i), 0, 254);
+            config.pixelDiffThreshold = parseIntInRange(arg, nextValue(arg, effectiveArgs, i), 0, 254);
         } else if (arg == "--blur-kernel-size") {
-            config.blurKernelSize = parsePositiveOddInt(arg, nextValue(arg, args, i));
+            config.blurKernelSize = parsePositiveOddInt(arg, nextValue(arg, effectiveArgs, i));
         } else if (arg == "--max-consecutive-grab-failures") {
-            config.maxConsecutiveGrabFailures = parseIntAtLeast(arg, nextValue(arg, args, i), 1);
+            config.maxConsecutiveGrabFailures = parseIntAtLeast(arg, nextValue(arg, effectiveArgs, i), 1);
         } else if (arg == "--dry-run") {
             config.dryRun = true;
         } else {

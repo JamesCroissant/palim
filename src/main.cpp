@@ -65,7 +65,8 @@ void printUsage(std::ostream& out) {
            "[--threshold PERCENT] [--stable-ms MS] [--output-dir DIR] "
            "[--frame-history-capacity FRAMES] [--max-commits COUNT] "
            "[--pixel-diff-threshold 0-254] [--blur-kernel-size ODD_PX] "
-           "[--max-consecutive-grab-failures COUNT] [--dry-run] [--version] [--help]\n";
+           "[--max-consecutive-grab-failures COUNT] [--dry-run] [--config PATH] "
+           "[--version] [--help]\n";
 }
 }  // namespace
 

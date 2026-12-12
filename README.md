@@ -264,6 +264,7 @@ All of that is configurable via flags instead of recompiling:
 | `--blur-kernel-size` | Gaussian blur kernel size applied before that pixel comparison, to filter sensor noise and small lighting flicker | `21` |
 | `--max-consecutive-grab-failures` | how many consecutive failed camera grabs the capture thread tolerates before giving up and treating the camera as disconnected | `30` |
 | `--dry-run` | run the full pipeline (camera, detection, live preview, console output) but never touch disk -- no `--output-dir` created, no `commits/NNN` written. For tuning `--threshold`/`--pixel-diff-threshold`/`--blur-kernel-size` against a real camera and room before committing to a real run | off |
+| `--config` | load any of the flags above from a file instead of retyping them every run -- one flag (and its value, if any) per line, `#` starts a comment to the end of its line, blank/comment-only lines are ignored. A same-named flag that actually appears on the real command line always overrides the file's own value | — |
 | `--version` / `-v` | print `palim <commit>` (the exact commit this binary was built from) and exit `0` -- takes priority over every other flag except `--help` | — |
 | `--help` / `-h` | print usage and exit `0` -- takes priority over every other flag, valid or not | — |
 
@@ -283,6 +284,24 @@ nothing as a threshold, 255 or above could never be exceeded by an
 instead of failing loudly, and an even or non-positive blur kernel size
 would otherwise crash with an uncaught OpenCV assertion the first time
 a frame is processed instead of being rejected up front).
+
+`--config` lets a preferred set of the flags above live in a file
+instead of being retyped on every run:
+
+```sh
+# ~/.palim.conf
+--device /dev/video2
+--threshold 8           # this desk's own lighting needs a higher bar
+--output-dir /tmp/palim-commits
+```
+
+```sh
+./build/palim --config ~/.palim.conf
+```
+
+Any of the same flags also passed on the real command line still win
+over the file's own value -- `--config` just fills in whatever the
+command line doesn't already specify, not the other way around.
 
 Left running unattended, `commits/` only ever grows -- two JPEGs (three
 with a localized region, see `--threshold` above) per commit, with no
@@ -348,6 +367,7 @@ Sections referenced below are from the original project spec; see
 - [x] An implausible `width`/`height` in a hand-edited `metadata.json` (far outside `int`'s range, or `nan`/`inf`) falls back to `0` instead of overflowing the narrowing cast that reads it back (Phase 46)
 - [x] A negative or zero `width`/`height` in a hand-edited `metadata.json` falls back to `0` too, matching every real capture's own `>= 1` validation instead of being read back as a literal nonsensical dimension (Phase 47)
 - [x] `grab()` checks the V4L2 driver's own buffer index against how many buffers it actually mapped before using it, instead of trusting it unconditionally for an out-of-bounds vector access (Phase 48)
+- [x] `--config PATH` loads any of the above flags from a file instead of retyping them every run, with a same-named command-line flag always overriding the file's own value (Phase 49)
 - [ ] Physical-side "what" changed (object recognition, beyond the bounding box above)
 - [ ] "Possible cause" debugging suggestions
 
