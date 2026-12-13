@@ -355,6 +355,65 @@ TEST_F(CommitMetadataTest, DirtyFileWithEmbeddedQuoteIsUnescaped) {
     EXPECT_EQ(m->dirtyFiles, (std::vector<std::string>{"say \"hi\".txt"}));
 }
 
+// A dirty file whose real name contains a raw control character (an
+// embedded newline or tab -- exactly what git_info.cpp's own
+// unquoteGitPath already decodes correctly from git's own quoting of
+// such a name) is written by jsonEscape() as \n/\t, or \u00XX for one
+// with no short named escape (SnapshotWriter's own jsonEscape() tests
+// cover that writing side directly; this covers reading it back).
+TEST_F(CommitMetadataTest, DirtyFileWithEmbeddedControlCharactersIsUnescaped) {
+    writeMetadata(R"({
+  "timestamp": "2026-09-16T00:52:13",
+  "change_score": 0,
+  "sharpness_score": 0,
+  "camera": {
+    "width": 640, "height": 480, "exposure_auto": null, "exposure_absolute": null,
+    "gain": null, "white_balance_auto": null, "white_balance_temperature": null
+  },
+  "git": {
+    "available": true,
+    "commit": "deadbeef",
+    "dirty_files": [
+      "weird\nname.txt",
+      "weird\u0001name.txt"
+    ]
+  }
+})");
+
+    auto m = palim::readCommitMetadata(dir);
+    ASSERT_TRUE(m.has_value());
+    EXPECT_EQ(m->dirtyFiles,
+              (std::vector<std::string>{"weird\nname.txt", std::string("weird\x01name.txt")}));
+}
+
+// A malformed \u escape (fewer than 4 hex digits following, or cut off
+// at the very end of the string) is left exactly as written rather than
+// guessed at or silently dropped -- the same conservative fallback
+// unquoteGitPath (git_info.cpp) already uses for an escape it doesn't
+// recognize.
+TEST_F(CommitMetadataTest, MalformedUnicodeEscapeIsLeftLiteral) {
+    writeMetadata(R"({
+  "timestamp": "2026-09-16T00:52:13",
+  "change_score": 0,
+  "sharpness_score": 0,
+  "camera": {
+    "width": 640, "height": 480, "exposure_auto": null, "exposure_absolute": null,
+    "gain": null, "white_balance_auto": null, "white_balance_temperature": null
+  },
+  "git": {
+    "available": true,
+    "commit": "deadbeef",
+    "dirty_files": [
+      "weird\u00"
+    ]
+  }
+})");
+
+    auto m = palim::readCommitMetadata(dir);
+    ASSERT_TRUE(m.has_value());
+    EXPECT_EQ(m->dirtyFiles, (std::vector<std::string>{"weird\\u00"}));
+}
+
 TEST_F(CommitMetadataTest, MissingFileReturnsNullopt) {
     // dir exists but metadata.json was never written.
     EXPECT_FALSE(palim::readCommitMetadata(dir).has_value());

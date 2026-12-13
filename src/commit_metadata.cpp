@@ -40,18 +40,85 @@ std::optional<std::size_t> findClosingQuote(const std::string& s, std::size_t op
     }
 }
 
-// Reverses SnapshotWriter's jsonEscape(): turns \" and \\ back into "
-// and \, the only two escapes it ever writes, so a round-tripped string
-// value comes back exactly as it went in.
+// Returns c's value as a hex digit (0-15), or -1 if it isn't one --
+// used below to decode a \uXXXX escape without throwing on a malformed
+// one (an exception here would mean one bad dirty-file name aborts
+// reading this whole document, not just that one string).
+int hexDigitValue(char c) {
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'a' && c <= 'f') {
+        return c - 'a' + 10;
+    }
+    if (c >= 'A' && c <= 'F') {
+        return c - 'A' + 10;
+    }
+    return -1;
+}
+
+// Reverses SnapshotWriter's jsonEscape(): turns \", \\, \n, \t, \r, \b,
+// \f, and \u00XX back into the literal byte each one represents, the
+// complete set jsonEscape() ever writes, so a round-tripped string
+// value (including one containing a raw control character, like an
+// embedded newline in an unusual filename) comes back exactly as it
+// went in. An escape this function doesn't recognize (including a
+// malformed \u not followed by 4 hex digits) is left exactly as
+// written rather than guessed at or dropped -- the same conservative
+// "keep it literal" fallback unquoteGitPath (git_info.cpp) already uses
+// for an escape sequence it doesn't recognize either.
 std::string jsonUnescape(const std::string& s) {
     std::string out;
     out.reserve(s.size());
     for (std::size_t i = 0; i < s.size(); ++i) {
-        if (s[i] == '\\' && i + 1 < s.size() && (s[i + 1] == '"' || s[i + 1] == '\\')) {
-            out += s[i + 1];
-            ++i;
-        } else {
+        if (s[i] != '\\' || i + 1 >= s.size()) {
             out += s[i];
+            continue;
+        }
+        switch (s[i + 1]) {
+            case '"':
+                out += '"';
+                ++i;
+                break;
+            case '\\':
+                out += '\\';
+                ++i;
+                break;
+            case 'n':
+                out += '\n';
+                ++i;
+                break;
+            case 't':
+                out += '\t';
+                ++i;
+                break;
+            case 'r':
+                out += '\r';
+                ++i;
+                break;
+            case 'b':
+                out += '\b';
+                ++i;
+                break;
+            case 'f':
+                out += '\f';
+                ++i;
+                break;
+            case 'u': {
+                const int d0 = i + 2 < s.size() ? hexDigitValue(s[i + 2]) : -1;
+                const int d1 = i + 3 < s.size() ? hexDigitValue(s[i + 3]) : -1;
+                const int d2 = i + 4 < s.size() ? hexDigitValue(s[i + 4]) : -1;
+                const int d3 = i + 5 < s.size() ? hexDigitValue(s[i + 5]) : -1;
+                if (d0 >= 0 && d1 >= 0 && d2 >= 0 && d3 >= 0) {
+                    out += static_cast<char>((d0 << 12) | (d1 << 8) | (d2 << 4) | d3);
+                    i += 5;
+                } else {
+                    out += s[i];
+                }
+                break;
+            }
+            default:
+                out += s[i];
         }
     }
     return out;

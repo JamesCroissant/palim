@@ -368,6 +368,7 @@ Sections referenced below are from the original project spec; see
 - [x] A negative or zero `width`/`height` in a hand-edited `metadata.json` falls back to `0` too, matching every real capture's own `>= 1` validation instead of being read back as a literal nonsensical dimension (Phase 47)
 - [x] `grab()` checks the V4L2 driver's own buffer index against how many buffers it actually mapped before using it, instead of trusting it unconditionally for an out-of-bounds vector access (Phase 48)
 - [x] `--config PATH` loads any of the above flags from a file instead of retyping them every run, with a same-named command-line flag always overriding the file's own value (Phase 49)
+- [x] `metadata.json`'s JSON escaping covers every control character RFC 8259 requires, not just `"` and `\` -- a dirty file name containing a raw newline/tab no longer produces invalid JSON (Phase 50)
 - [ ] Physical-side "what" changed (object recognition, beyond the bounding box above)
 - [ ] "Possible cause" debugging suggestions
 

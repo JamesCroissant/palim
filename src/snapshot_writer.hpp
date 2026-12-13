@@ -6,6 +6,24 @@
 
 namespace palim {
 
+// Escapes `s` for embedding as a JSON string value, per RFC 8259: `"`
+// and `\` (the two characters that would otherwise prematurely end or
+// corrupt the string), plus every control character (0x00-0x1F), which
+// RFC 8259 requires be escaped and may never appear literally inside a
+// JSON string. Common ones use their named escape (\n, \t, \r, \b, \f);
+// the rest use \u00XX. A free function (not a private SnapshotWriter
+// method) specifically so this correctness-critical logic can be
+// unit-tested directly, the same reason EscapeForShell in this
+// account's other project (focus-monitor) is a free function rather
+// than buried inside the class that happens to call it -- without
+// control-character escaping, a dirty file whose real name contains one
+// (e.g. an embedded newline, which git_info.cpp's own unquoteGitPath
+// already decodes correctly from git's own quoting of such a file) was
+// written straight into metadata.json's JSON string, producing a file
+// that isn't actually valid JSON at all, even though it looks fine for
+// the vast majority of ordinary filenames.
+std::string jsonEscape(const std::string& s);
+
 // Writes each CommitEvent to commits/NNN/{before.jpg,after.jpg,metadata.json}.
 // Numbering is sequential, resuming after whatever commits/NNN
 // directories already exist in outputDir -- restarting palim against a

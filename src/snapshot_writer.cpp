@@ -17,19 +17,46 @@
 
 namespace palim {
 
-namespace {
-
 std::string jsonEscape(const std::string& s) {
     std::string out;
     out.reserve(s.size());
-    for (char c : s) {
-        if (c == '"' || c == '\\') {
-            out += '\\';
+    for (unsigned char c : s) {
+        switch (c) {
+            case '"':
+                out += "\\\"";
+                break;
+            case '\\':
+                out += "\\\\";
+                break;
+            case '\n':
+                out += "\\n";
+                break;
+            case '\t':
+                out += "\\t";
+                break;
+            case '\r':
+                out += "\\r";
+                break;
+            case '\b':
+                out += "\\b";
+                break;
+            case '\f':
+                out += "\\f";
+                break;
+            default:
+                if (c < 0x20) {
+                    std::ostringstream oss;
+                    oss << "\\u" << std::hex << std::setfill('0') << std::setw(4) << static_cast<int>(c);
+                    out += oss.str();
+                } else {
+                    out += static_cast<char>(c);
+                }
         }
-        out += c;
     }
     return out;
 }
+
+namespace {
 
 // Renders the control's value, or the JSON literal null if this device
 // doesn't support it.

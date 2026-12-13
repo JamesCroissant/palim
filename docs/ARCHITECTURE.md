@@ -2423,3 +2423,73 @@ reconfirmed the full `ctest` suite (166 tests) green. Also manually
 smoke-tested the real `palim` binary directly (a config file setting
 `--width`/`--height`/`--dry-run`, a missing file, `--config` with no
 value) before trusting the unit tests alone.
+
+## Phase 50: metadata.json's JSON escaping only ever covered `"` and `\`, not control characters
+
+`SnapshotWriter::writeMetadata()`'s `jsonEscape()` embeds `git.commitHash`
+and each entry of `git.dirtyFiles` as JSON string values, escaping `"`
+and `\` so neither one prematurely ends or corrupts the string. But
+RFC 8259 requires every control character (0x00-0x1F) inside a JSON
+string to be escaped too, and `jsonEscape()` never did that: a dirty
+file whose real name contains one -- an embedded newline or tab, say --
+sailed straight through literally. This isn't a hypothetical: `git_info.cpp`'s
+own `unquoteGitPath()` already correctly decodes exactly such bytes back
+out of `git status --porcelain`'s own quoting of an unusual filename
+(`"weird\nname.txt"` in git's porcelain output unquotes to a real
+embedded newline), so a real file with a control character in its name
+reaches `jsonEscape()` as a genuine possibility, not a contrived one --
+and once there, it was written straight into `metadata.json`, producing
+a file that is not actually valid JSON, even though the vast majority
+of ordinary filenames never reveal the gap.
+
+The reading side had the matching half of the same gap: `commit_metadata.cpp`'s
+`jsonUnescape()` (its own comment already named it as deliberately
+"revers[ing] SnapshotWriter's `jsonEscape()`") only ever reversed `\"`
+and `\\`, the only two escapes `jsonEscape()` used to write. Fixing one
+side without the other would have left a value that round-trips
+correctly today silently broken the moment the writer started escaping
+more than it used to -- the exact same "found in one place, not yet
+propagated to the matching counterpart" shape this account's other
+recent fixes (config read/write pairs, session-log format/parse pairs)
+have already run into more than once.
+
+Pulled `jsonEscape()` out of its anonymous namespace into `snapshot_writer.hpp`
+as a free function (the same reason `EscapeForShell` in this account's
+other project, focus-monitor, is a free function rather than private to
+whatever class calls it): so this correctness-critical logic can be
+unit-tested directly, on crafted strings, without needing a real dirty
+git working tree with an exotically-named file in it. Extended it to
+escape `\n`/`\t`/`\r`/`\b`/`\f` by their short named form and any other
+control character as `\u00XX`, matching exactly what RFC 8259 requires
+and nothing more (it never needs to emit `\u` for anything at or above
+0x20, since every byte ≥ 0x20 this program could ever actually write is
+already either `"`/`\` or a plain printable byte). Extended
+`jsonUnescape()` to reverse the complete set, including a hand-rolled
+`\uXXXX` hex decoder (`hexDigitValue()`, avoiding `std::stoi`'s
+exception-on-malformed-input in favor of this file's existing
+conservative style) -- a `\u` escape that isn't followed by exactly 4
+valid hex digits (truncated at the end of the string, say) is left
+exactly as written rather than guessed at or dropped, the same
+fallback `unquoteGitPath()` (`git_info.cpp`) already takes for an escape
+sequence it doesn't recognize either.
+
+Added four `JsonEscape` tests in `tests/test_snapshot_writer.cpp`
+(an ordinary string unchanged, `"`/`\` escaped, the five named control
+escapes, and the generic `\u00XX` fallback for one with no short name).
+Added two more in `tests/test_commit_metadata.cpp`, matching the
+existing `DirtyFile...` round-trip test style there: a dirty file name
+containing a raw `\n` and one containing `\u0001` in the JSON source
+both come back with the real byte restored, and a deliberately
+truncated `\u00` (cut off before its 4th hex digit) comes back exactly
+as written rather than silently mangled.
+
+**Verified**: temporarily reverted `jsonEscape()` to its old `"`/`\`-only
+form and got exactly the two new control-character `JsonEscape` tests
+fail (the ordinary-string and quote/backslash tests correctly kept
+passing); separately reverted `jsonUnescape()` to its old form (keeping
+`hexDigitValue()` itself, marked `[[maybe_unused]]`, to isolate this
+from the writer-side revert above) and got exactly the new
+`DirtyFileWithEmbeddedControlCharactersIsUnescaped` test fail, while
+the pre-existing quote/backslash round-trip tests and the new malformed-
+`\u`-escape fallback test all correctly kept passing. Restored both and
+reconfirmed the full `ctest` suite (172 tests) green.

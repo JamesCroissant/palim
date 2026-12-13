@@ -199,4 +199,35 @@ TEST_F(SnapshotWriterTest, PruningDoesNotResetTheIdSequence) {
     EXPECT_FALSE(std::filesystem::exists(dir / "003"));
 }
 
+TEST(JsonEscape, LeavesAnOrdinaryStringUnchanged) {
+    EXPECT_EQ(palim::jsonEscape("src/capture.cpp"), "src/capture.cpp");
+}
+
+TEST(JsonEscape, EscapesQuotesAndBackslashes) {
+    EXPECT_EQ(palim::jsonEscape("weird\"quote.txt"), "weird\\\"quote.txt");
+    EXPECT_EQ(palim::jsonEscape("weird\\"), "weird\\\\");
+}
+
+// A raw control character (an embedded newline or tab in an unusual but
+// real filename -- exactly what git_info.cpp's own unquoteGitPath
+// already decodes correctly from git's own quoting of such a name) must
+// never reach the output literally: RFC 8259 requires every control
+// character be escaped, and a literal one here would make metadata.json
+// invalid JSON.
+TEST(JsonEscape, EscapesNamedControlCharacters) {
+    EXPECT_EQ(palim::jsonEscape("weird\nname"), "weird\\nname");
+    EXPECT_EQ(palim::jsonEscape("weird\tname"), "weird\\tname");
+    EXPECT_EQ(palim::jsonEscape("weird\rname"), "weird\\rname");
+    EXPECT_EQ(palim::jsonEscape("weird\bname"), "weird\\bname");
+    EXPECT_EQ(palim::jsonEscape("weird\fname"), "weird\\fname");
+}
+
+// A control character with no short named escape (e.g. 0x01, SOH) falls
+// back to the generic \u00XX form -- still a single valid escape, not a
+// raw byte.
+TEST(JsonEscape, EscapesOtherControlCharactersAsUnicodeEscapes) {
+    EXPECT_EQ(palim::jsonEscape(std::string("weird\x01name")), "weird\\u0001name");
+    EXPECT_EQ(palim::jsonEscape(std::string("weird\x1fname")), "weird\\u001fname");
+}
+
 }  // namespace
