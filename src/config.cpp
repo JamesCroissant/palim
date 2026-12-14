@@ -1,6 +1,7 @@
 #include "config.hpp"
 
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -124,9 +125,15 @@ std::vector<std::string> readConfigFileArgs(const std::string& path) {
     return tokens;
 }
 
+// The file name parseArgs looks for in homeDir when `args` has no
+// --config flag at all -- see parseArgs's own comment on homeDir for
+// why its absence isn't an error the way a missing explicit --config
+// path is.
+const char* kDefaultConfigFileName = ".palim.conf";
+
 }  // namespace
 
-Config parseArgs(const std::vector<std::string>& args) {
+Config parseArgs(const std::vector<std::string>& args, const char* homeDir) {
     Config config;
 
     for (const std::string& arg : args) {
@@ -172,6 +179,21 @@ Config parseArgs(const std::vector<std::string>& args) {
                 continue;
             }
             effectiveArgs.push_back(args[i]);
+        }
+        // No explicit --config at all: fall back to the default path,
+        // but only when it actually exists -- see parseArgs's own
+        // comment above on why its absence is the ordinary case, not an
+        // error, unlike an explicit --config PATH the user actually
+        // typed. A default file that *does* exist but can't be opened
+        // still falls into the same readConfigFileArgs() call (and the
+        // same exception) as the explicit case just below, since that
+        // failure is just as real either way.
+        if (!haveConfigFlag && homeDir != nullptr && homeDir[0] != '\0') {
+            const std::string defaultPath = std::string(homeDir) + "/" + kDefaultConfigFileName;
+            if (std::filesystem::exists(defaultPath)) {
+                configPath = defaultPath;
+                haveConfigFlag = true;
+            }
         }
         if (haveConfigFlag) {
             const auto fileArgs = readConfigFileArgs(configPath);

@@ -2493,3 +2493,50 @@ from the writer-side revert above) and got exactly the new
 the pre-existing quote/backslash round-trip tests and the new malformed-
 `\u`-escape fallback test all correctly kept passing. Restored both and
 reconfirmed the full `ctest` suite (172 tests) green.
+
+## Phase 51: `--config` existed, but still had to be typed on every single run
+
+A sibling project in this account (focus-monitor) just closed an
+equivalent gap in its own `--config PATH` feature: that flag, from two
+days ago, let a user keep a preferred set of settings in a file instead
+of retyping flags on every run, but only if they remembered to pass
+`--config` every single time -- the exact friction `--config` was meant
+to remove in the first place, just pushed one step further out.
+Most CLI tools that support a config file at all also look for one at a
+well-known default location without needing a flag to say so (an "rc
+file" convention), and `parseArgs()` had no equivalent: the gap applied
+here just as much as it did to focus-monitor, with no reason palim
+itself was any less affected by it.
+
+`parseArgs()` now takes an optional `homeDir` parameter (`main.cpp`
+passes `std::getenv("HOME")`). When `args` has no `--config` at all,
+`parseArgs()` looks for `homeDir/.palim.conf` (`kDefaultConfigFileName`)
+and, if that file actually exists, loads it exactly the way an explicit
+`--config PATH` would -- same `readConfigFileArgs()` call, same
+splice-in-before-the-real-command-line placement, so a CLI flag still
+overrides it for free via the existing "last flag wins" rule. Unlike an
+explicit `--config`, this default file's mere absence isn't an error
+(there's often no config set up at all yet); only a default file that
+exists but can't actually be opened goes through the same real-error
+handling (`std::invalid_argument`) an explicit `--config` already gets.
+An explicit `--config` always takes priority outright -- the default
+lookup only runs when `args` has no `--config` at all. `homeDir ==
+nullptr` or `""` (an unset or emptily-set `HOME`) just skips the
+lookup, the same as every existing test that doesn't pass a second
+argument at all.
+
+Added six `ParseArgs` test cases in `tests/test_config.cpp` (default
+file loaded, its absence not an error, an explicit `--config`
+overriding it, a CLI flag overriding it, and null/empty `homeDir` both
+skipping the lookup), using a new `TempHomeDir` RAII helper (a
+throwaway directory, optionally pre-seeded with the default file).
+
+**Verified**: temporarily disabled the default-path branch and got
+exactly the one test that depends on it actually firing
+(`DefaultConfigFileIsLoadedWhenNoExplicitConfigFlagIsGiven`) fail, with
+every other `ParseArgs` test (47 of them) still passing; restored and
+reconfirmed the full `ctest` suite (178 tests) green. Manually
+smoke-tested the real `palim` binary too (`HOME` pointing at a
+directory with a `.palim.conf` setting `--width`/`--height`/`--dry-run`
+and no `--config` flag at all, and separately at a directory with no
+such file) before trusting the unit tests alone.

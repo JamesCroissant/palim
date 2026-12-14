@@ -264,7 +264,7 @@ All of that is configurable via flags instead of recompiling:
 | `--blur-kernel-size` | Gaussian blur kernel size applied before that pixel comparison, to filter sensor noise and small lighting flicker | `21` |
 | `--max-consecutive-grab-failures` | how many consecutive failed camera grabs the capture thread tolerates before giving up and treating the camera as disconnected | `30` |
 | `--dry-run` | run the full pipeline (camera, detection, live preview, console output) but never touch disk -- no `--output-dir` created, no `commits/NNN` written. For tuning `--threshold`/`--pixel-diff-threshold`/`--blur-kernel-size` against a real camera and room before committing to a real run | off |
-| `--config` | load any of the flags above from a file instead of retyping them every run -- one flag (and its value, if any) per line, `#` starts a comment to the end of its line, blank/comment-only lines are ignored. A same-named flag that actually appears on the real command line always overrides the file's own value | — |
+| `--config` | load any of the flags above from a file instead of retyping them every run -- one flag (and its value, if any) per line, `#` starts a comment to the end of its line, blank/comment-only lines are ignored. A same-named flag that actually appears on the real command line always overrides the file's own value. When `--config` isn't given at all, `$HOME/.palim.conf` is loaded automatically if it exists | — |
 | `--version` / `-v` | print `palim <commit>` (the exact commit this binary was built from) and exit `0` -- takes priority over every other flag except `--help` | — |
 | `--help` / `-h` | print usage and exit `0` -- takes priority over every other flag, valid or not | — |
 
@@ -302,6 +302,19 @@ instead of being retyped on every run:
 Any of the same flags also passed on the real command line still win
 over the file's own value -- `--config` just fills in whatever the
 command line doesn't already specify, not the other way around.
+
+If `--config` is never passed at all, `$HOME/.palim.conf` is loaded
+automatically when it exists (and simply ignored, not an error, when it
+doesn't -- not having set one up yet is the ordinary case):
+
+```sh
+./build/palim
+```
+
+is then equivalent to `./build/palim --config ~/.palim.conf` above, with
+no flag needed at all. An explicit `--config PATH`, or the same flag on
+the real command line, still overrides this default file exactly the
+same way either one overrides an explicit `--config`'s own file.
 
 Left running unattended, `commits/` only ever grows -- two JPEGs (three
 with a localized region, see `--threshold` above) per commit, with no
@@ -369,6 +382,7 @@ Sections referenced below are from the original project spec; see
 - [x] `grab()` checks the V4L2 driver's own buffer index against how many buffers it actually mapped before using it, instead of trusting it unconditionally for an out-of-bounds vector access (Phase 48)
 - [x] `--config PATH` loads any of the above flags from a file instead of retyping them every run, with a same-named command-line flag always overriding the file's own value (Phase 49)
 - [x] `metadata.json`'s JSON escaping covers every control character RFC 8259 requires, not just `"` and `\` -- a dirty file name containing a raw newline/tab no longer produces invalid JSON (Phase 50)
+- [x] `$HOME/.palim.conf` is loaded automatically when `--config` isn't passed at all, so a persistent preference never has to be typed out on every run (Phase 51)
 - [ ] Physical-side "what" changed (object recognition, beyond the bounding box above)
 - [ ] "Possible cause" debugging suggestions
 

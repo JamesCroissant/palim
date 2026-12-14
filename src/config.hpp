@@ -108,13 +108,28 @@ struct Config {
 // command line, not inside the file) silently take priority over the
 // file's own setting, with no separate override mechanism needed.
 //
+// `homeDir` (typically std::getenv("HOME"), see main.cpp's own call
+// site) is used only when `args` has no --config at all: parseArgs then
+// looks for homeDir/kDefaultConfigFileName (".palim.conf") and, if that
+// file actually exists, loads it exactly the way an explicit --config
+// PATH would -- the same "~/.<toolname>rc"-style convention many CLI
+// tools use so a persistent preference never has to be typed out on
+// every run. Unlike an explicit --config, this default file's mere
+// absence isn't an error (there's often no config set up at all yet);
+// only a default file that exists but can't actually be read goes
+// through the same real-error treatment an explicit --config already
+// gets. Pass `homeDir == nullptr` (the default) or an empty string to
+// skip this lookup entirely, which every test that doesn't care about
+// it already does implicitly.
+//
 // --help/-h anywhere in `args` short-circuits all of the above: returns
 // immediately with Config::helpRequested == true, without validating
-// (or even looking at) anything else in `args` -- including --config --
-// and without ever throwing, regardless of what else is present.
-// --version/-v gets the same treatment (Config::versionRequested ==
-// true, nothing else inspected), checked in its own pass right after
-// --help's so --help still wins if both are somehow passed together.
-Config parseArgs(const std::vector<std::string>& args);
+// (or even looking at) anything else in `args` -- including --config or
+// the default-config lookup -- and without ever throwing, regardless of
+// what else is present. --version/-v gets the same treatment
+// (Config::versionRequested == true, nothing else inspected), checked
+// in its own pass right after --help's so --help still wins if both are
+// somehow passed together.
+Config parseArgs(const std::vector<std::string>& args, const char* homeDir = nullptr);
 
 }  // namespace palim

@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 
 #include "config.hpp"
@@ -22,6 +23,29 @@ class TempConfigFile {
 
  private:
     std::filesystem::path path_;
+};
+
+// RAII helper for the default-config-file tests below: a throwaway
+// directory to pass as parseArgs's `homeDir`, with or without a
+// kDefaultConfigFileName (".palim.conf") file inside it -- the
+// directory-plus-well-known-filename shape that lookup actually needs,
+// which TempConfigFile above (a single arbitrary path) can't stand in
+// for.
+class TempHomeDir {
+ public:
+    explicit TempHomeDir(const std::optional<std::string>& defaultConfigContents = std::nullopt)
+        : dir_(std::filesystem::temp_directory_path() / "palim_test_home") {
+        std::filesystem::remove_all(dir_);
+        std::filesystem::create_directory(dir_);
+        if (defaultConfigContents) {
+            std::ofstream(dir_ / ".palim.conf") << *defaultConfigContents;
+        }
+    }
+    ~TempHomeDir() { std::filesystem::remove_all(dir_); }
+    std::string path() const { return dir_.string(); }
+
+ private:
+    std::filesystem::path dir_;
 };
 
 TEST(ParseArgs, DefaultsWhenNoArgsGiven) {
@@ -325,6 +349,64 @@ TEST(ParseArgs, ConfigFlagMissingItsValueThrows) {
 TEST(ParseArgs, UnknownFlagInsideConfigFileThrows) {
     const TempConfigFile config("--not-a-real-flag\n");
     EXPECT_THROW(palim::parseArgs({"--config", config.path()}), std::invalid_argument);
+}
+
+// No --config flag anywhere in args, but a real homeDir/.palim.conf
+// exists: parseArgs loads it automatically, the same "persistent
+// preference, no flag needed" behavior a "~/.<toolname>rc" file gives
+// many other CLI tools.
+TEST(ParseArgs, DefaultConfigFileIsLoadedWhenNoExplicitConfigFlagIsGiven) {
+    const TempHomeDir home("--width 640\n");
+    const auto result = palim::parseArgs({}, home.path().c_str());
+    EXPECT_EQ(result.width, 640);
+}
+
+// The common case: no --config flag, and no default file sitting in
+// homeDir either. This has to behave exactly like passing no homeDir at
+// all (every other test in this file) -- a missing default config is
+// the ordinary, unremarkable state of things, not an error.
+TEST(ParseArgs, AbsentDefaultConfigFileIsNotAnError) {
+    const TempHomeDir home;  // no defaultConfigContents -- nothing written
+    const auto result = palim::parseArgs({}, home.path().c_str());
+    EXPECT_EQ(result.width, 1280);  // untouched default
+}
+
+// An explicit --config PATH always wins outright over the default file
+// -- the default lookup only ever runs when args has no --config at
+// all, so the default file's setting should never even be consulted
+// here.
+TEST(ParseArgs, ExplicitConfigFlagTakesPriorityOverTheDefaultConfigFile) {
+    const TempHomeDir home("--width 640\n");
+    const TempConfigFile explicitConfig("--width 800\n");
+    const auto result = palim::parseArgs({"--config", explicitConfig.path()}, home.path().c_str());
+    EXPECT_EQ(result.width, 800);
+}
+
+// A flag typed on the real command line still overrides the same flag
+// set via the *default* config file, exactly the same override rule an
+// explicit --config's own settings already follow.
+TEST(ParseArgs, CommandLineFlagOverridesTheDefaultConfigFile) {
+    const TempHomeDir home("--width 640\n");
+    const auto result = palim::parseArgs({"--width", "1920"}, home.path().c_str());
+    EXPECT_EQ(result.width, 1920);
+}
+
+// homeDir == nullptr (the default parameter value, and what every other
+// test in this file implicitly passes) skips the default-config lookup
+// entirely -- confirmed explicitly here rather than only ever relying
+// on it being every other test's unstated default.
+TEST(ParseArgs, NullHomeDirSkipsTheDefaultConfigLookup) {
+    const auto result = palim::parseArgs({});
+    EXPECT_EQ(result.width, 1280);
+}
+
+// An empty homeDir string is treated the same as a null one --
+// getenv() returning "" for an explicitly-but-emptily-set HOME is a
+// real possibility this shouldn't crash or misbehave on, not just a
+// theoretical input.
+TEST(ParseArgs, EmptyHomeDirSkipsTheDefaultConfigLookup) {
+    const auto result = palim::parseArgs({}, "");
+    EXPECT_EQ(result.width, 1280);
 }
 
 }  // namespace

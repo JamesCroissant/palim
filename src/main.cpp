@@ -81,7 +81,11 @@ void printUsage(std::ostream& out) {
 int main(int argc, char** argv) {
     palim::Config config;
     try {
-        config = palim::parseArgs(std::vector<std::string>(argv + 1, argv + argc));
+        // HOME, not a hardcoded path -- see parseArgs's own comment on
+        // kDefaultConfigFileName for why an unset HOME (homeDir ==
+        // nullptr) simply skips the default-config lookup rather than
+        // being an error.
+        config = palim::parseArgs(std::vector<std::string>(argv + 1, argv + argc), std::getenv("HOME"));
     } catch (const std::invalid_argument& e) {
         std::cerr << "Argument error: " << e.what() << "\n";
         printUsage(std::cerr);
