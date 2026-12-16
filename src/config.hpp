@@ -78,6 +78,18 @@ struct Config {
     // tuning settles, probably wrong) commits accumulating on disk
     // while they do it.
     bool dryRun = false;
+    // When set, main() only confirms the camera actually opens (and
+    // closes it again), then exits -- never calling cv::namedWindow(),
+    // never starting the capture/processing/storage threads. Distinct
+    // from --dry-run above, which still runs the full pipeline
+    // (including the live preview window) just without writing to
+    // disk: --check doesn't even need a display, since it skips the
+    // window entirely, so it's the one way to confirm --device/--width/
+    // --height actually work from a plain SSH session with no X
+    // forwarding, or as a systemd ExecStartPre health check -- --dry-run
+    // can't do either, since it still needs DISPLAY/WAYLAND_DISPLAY set
+    // for its own preview window.
+    bool check = false;
 };
 
 // Parses palim's CLI flags into a Config, starting from the defaults
@@ -95,8 +107,8 @@ struct Config {
 // --threshold <percent>, --stable-ms <ms>, --output-dir <path>,
 // --frame-history-capacity <frames>, --max-commits <count>,
 // --pixel-diff-threshold <0-254>, --blur-kernel-size <odd px>,
-// --max-consecutive-grab-failures <count>, --dry-run, --config <path>,
-// --version/-v, --help/-h.
+// --max-consecutive-grab-failures <count>, --dry-run, --check,
+// --config <path>, --version/-v, --help/-h.
 //
 // --config PATH reads that file (one flag, and its value if any, per
 // non-blank/non-comment line -- see config.cpp's readConfigFileArgs)

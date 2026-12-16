@@ -264,6 +264,7 @@ All of that is configurable via flags instead of recompiling:
 | `--blur-kernel-size` | Gaussian blur kernel size applied before that pixel comparison, to filter sensor noise and small lighting flicker | `21` |
 | `--max-consecutive-grab-failures` | how many consecutive failed camera grabs the capture thread tolerates before giving up and treating the camera as disconnected | `30` |
 | `--dry-run` | run the full pipeline (camera, detection, live preview, console output) but never touch disk -- no `--output-dir` created, no `commits/NNN` written. For tuning `--threshold`/`--pixel-diff-threshold`/`--blur-kernel-size` against a real camera and room before committing to a real run | off |
+| `--check` | confirm `--device`/`--width`/`--height` actually open a working camera, then exit -- never opens the preview window or starts the capture/detection/storage threads, so (unlike `--dry-run` above) it needs no `DISPLAY`/`WAYLAND_DISPLAY` at all. For a systemd `ExecStartPre` health check, or just confirming a camera/device-path change works from a plain SSH session with no X forwarding | off |
 | `--config` | load any of the flags above from a file instead of retyping them every run -- one flag (and its value, if any) per line, `#` starts a comment to the end of its line, blank/comment-only lines are ignored. A same-named flag that actually appears on the real command line always overrides the file's own value. When `--config` isn't given at all, `$HOME/.palim.conf` is loaded automatically if it exists | — |
 | `--version` / `-v` | print `palim <commit>` (the exact commit this binary was built from) and exit `0` -- takes priority over every other flag except `--help` | — |
 | `--help` / `-h` | print usage and exit `0` -- takes priority over every other flag, valid or not | — |
@@ -383,6 +384,7 @@ Sections referenced below are from the original project spec; see
 - [x] `--config PATH` loads any of the above flags from a file instead of retyping them every run, with a same-named command-line flag always overriding the file's own value (Phase 49)
 - [x] `metadata.json`'s JSON escaping covers every control character RFC 8259 requires, not just `"` and `\` -- a dirty file name containing a raw newline/tab no longer produces invalid JSON (Phase 50)
 - [x] `$HOME/.palim.conf` is loaded automatically when `--config` isn't passed at all, so a persistent preference never has to be typed out on every run (Phase 51)
+- [x] `--check` confirms the camera actually opens and exits, without ever needing a display or starting the capture pipeline -- for a systemd `ExecStartPre` check or a plain SSH session with no X forwarding, which even `--dry-run` can't do since it still runs the live preview window (Phase 52)
 - [ ] Physical-side "what" changed (object recognition, beyond the bounding box above)
 - [ ] "Possible cause" debugging suggestions
 

@@ -229,6 +229,8 @@ Config parseArgs(const std::vector<std::string>& args, const char* homeDir) {
             config.maxConsecutiveGrabFailures = parseIntAtLeast(arg, nextValue(arg, effectiveArgs, i), 1);
         } else if (arg == "--dry-run") {
             config.dryRun = true;
+        } else if (arg == "--check") {
+            config.check = true;
         } else {
             throw std::invalid_argument("unrecognized argument: " + arg);
         }

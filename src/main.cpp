@@ -65,7 +65,7 @@ void printUsage(std::ostream& out) {
            "[--threshold PERCENT] [--stable-ms MS] [--output-dir DIR] "
            "[--frame-history-capacity FRAMES] [--max-commits COUNT] "
            "[--pixel-diff-threshold 0-254] [--blur-kernel-size ODD_PX] "
-           "[--max-consecutive-grab-failures COUNT] [--dry-run] [--config PATH] "
+           "[--max-consecutive-grab-failures COUNT] [--dry-run] [--check] [--config PATH] "
            "[--version] [--help]\n";
 }
 }  // namespace
@@ -118,7 +118,16 @@ int main(int argc, char** argv) {
     // starts the three worker threads, or streams a single frame, only
     // to crash out from under them moments later with none of their own
     // clean-shutdown handling able to run.
-    if (!palim::displayAvailable(std::getenv("DISPLAY"), std::getenv("WAYLAND_DISPLAY"))) {
+    //
+    // Skipped entirely for --check: it never calls cv::namedWindow() or
+    // starts any of the three worker threads either (see the check right
+    // after the camera opens below), so there's nothing for this check
+    // to protect against in that mode -- that's the whole reason --check
+    // exists, letting a camera/device-path problem be confirmed from a
+    // plain SSH session with no X forwarding, unlike --dry-run, which
+    // still runs the full pipeline (including the live preview window).
+    if (!config.check &&
+        !palim::displayAvailable(std::getenv("DISPLAY"), std::getenv("WAYLAND_DISPLAY"))) {
         std::cerr << "Error: no display available (DISPLAY and WAYLAND_DISPLAY are both unset). "
                      "palim needs a GUI session to show its preview window.\n";
         return 1;
@@ -130,13 +139,29 @@ int main(int argc, char** argv) {
     // which would leave a half-written commits/NNN/ directory behind.
     // ShutdownFlag::requested() now drives every loop below the same way
     // Esc already did, so a signal joins all three threads cleanly
-    // instead of corrupting whatever commit was in progress.
+    // instead of corrupting whatever commit was in progress. Installed
+    // even for --check, which has no loop of its own to protect, for the
+    // same reason it's unconditional for --dry-run too: simpler to
+    // install once, unconditionally, than to special-case every mode
+    // that doesn't strictly need it.
     palim::installShutdownSignalHandlers();
 
     palim::Camera camera(config.devicePath, config.width, config.height);
     if (!camera.isOpened()) {
         std::cerr << "Failed to open camera at " << config.devicePath << "\n";
         return 1;
+    }
+
+    // Everything --check exists to confirm already happened above: the
+    // camera opened. Returning here means cv::namedWindow() and the
+    // three worker threads below never run at all -- camera's own
+    // destructor (its stack frame ends right here) closes the device
+    // the same way the real run's camera.release()-equivalent cleanup
+    // eventually would.
+    if (config.check) {
+        std::cout << "[check] OK: camera opened at " << config.devicePath << " (" << config.width << "x"
+                   << config.height << ").\n";
+        return 0;
     }
 
     palim::BlockingQueue<palim::FrameSample> frameQueue(kFrameQueueCapacity);

@@ -192,6 +192,15 @@ TEST(ParseArgs, DryRunFlagSetsDryRun) {
     EXPECT_TRUE(config.dryRun);
 }
 
+TEST(ParseArgs, CheckFlagDefaultsToFalse) {
+    EXPECT_FALSE(palim::parseArgs({}).check);
+}
+
+TEST(ParseArgs, CheckFlagSetsCheck) {
+    const auto config = palim::parseArgs({"--check"});
+    EXPECT_TRUE(config.check);
+}
+
 TEST(ParseArgs, UnrecognizedFlagThrows) {
     EXPECT_THROW(palim::parseArgs({"--bogus"}), std::invalid_argument);
 }

@@ -87,6 +87,26 @@ jobs:
           fi
           echo "palim with no args (headless, no camera) exited 1 with the expected message"
 
+          # --check skips the display check entirely (see main.cpp's own
+          # comment on why) and goes straight to opening the camera --
+          # this runner has neither a display nor a camera, so the one
+          # thing this can actually prove without a camera is that the
+          # display check was genuinely skipped: --check failing with
+          # the camera-open message instead of "no display available"
+          # is direct evidence of that, not just a coincidence of
+          # never reaching the display check anyway.
+          set +e
+          output="$(./palim --check 2>&1)"
+          status=$?
+          set -e
+          if [ "$status" -ne 1 ] || grep -q "no display available" <<< "$output" || \
+             ! grep -q "Failed to open camera" <<< "$output"; then
+            echo "Expected exit code 1 with a 'Failed to open camera' message (and no 'no display available' one), got status $status and:" >&2
+            echo "$output" >&2
+            exit 1
+          fi
+          echo "palim --check skipped the display check and failed at camera-open instead, as expected"
+
           ./palim-timeline --help
           echo "palim-timeline --help exited 0 as expected"
 

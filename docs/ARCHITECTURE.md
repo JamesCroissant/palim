@@ -2540,3 +2540,46 @@ smoke-tested the real `palim` binary too (`HOME` pointing at a
 directory with a `.palim.conf` setting `--width`/`--height`/`--dry-run`
 and no `--config` flag at all, and separately at a directory with no
 such file) before trusting the unit tests alone.
+
+## Phase 52: no way to confirm a camera actually works without a display
+
+`--dry-run` (Phase 42) already let someone tune detection flags against
+a real camera without committing anything to disk -- but it still runs
+the full pipeline, live preview window included, which means it still
+needs a real `DISPLAY`/`WAYLAND_DISPLAY` to even start. That left no way
+to confirm the one thing most likely to actually be wrong with a fresh
+setup -- `--device`/`--width`/`--height` actually opening a working
+camera -- from a plain SSH session with no X forwarding, or as a
+systemd `ExecStartPre` health check before the real unit starts. A
+sibling project in this account (focus-monitor) had the identical gap
+and closed it with its own `--dry-run`-equivalent flag that skips the
+display check entirely; `main.cpp`'s own display check here had no such
+escape hatch, and redefining `--dry-run` itself to also skip the preview
+window would have quietly broken what that flag already promises (both
+in its own doc comment and in README.md's own table: "run the full
+pipeline... live preview...").
+
+Added `Config::check` and a `--check` flag, distinct from `--dry-run`.
+`main.cpp`'s display-availability check now also skips when
+`config.check` is set (it never calls `cv::namedWindow()` in that mode,
+so there's nothing left for that check to protect); right after the
+camera opens and `isOpened()` is confirmed, `--check` prints a short
+success line and returns `0`, before `cv::namedWindow()` or any of the
+three worker threads ever start. `installShutdownSignalHandlers()`
+stays unconditional, the same "simpler to call once than special-case
+every mode that doesn't strictly need it" reasoning `--dry-run` already
+established for its own unconditional calls.
+
+Added `CheckFlagDefaultsToFalse`/`CheckFlagSetsCheck` in
+`tests/test_config.cpp`, mirroring `DryRunFlagSetsDryRun`'s own shape.
+
+**Verified**: temporarily removed the `--check` case from `parseArgs()`
+(falling through to "unrecognized argument") and got exactly
+`CheckFlagSetsCheck` fail (an `std::invalid_argument` thrown where the
+test expected `config.check == true`); restored and reconfirmed the
+full `ctest` suite (180 tests) green. Manually verified the real
+binary's distinct behavior in this headless, camera-less container:
+`palim --check` skips the "no display available" error entirely and
+fails instead with "Failed to open camera at /dev/video0" -- a
+different, specific message a normal run (which fails at the display
+check first) never reaches here; `palim --help` lists `[--check]`.
