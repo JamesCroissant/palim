@@ -211,8 +211,10 @@ starting the camera and all three worker threads only to abort when
 
 ### Exit codes
 
-- `0`: a normal exit -- Esc, `Ctrl-C`/`kill`, `--help`, or `--version`,
-  all intentional, nothing worth automatically retrying.
+- `0`: a normal exit -- Esc, `Ctrl-C`/`kill`, `--help`, `--version`, or
+  `--check` succeeding (confirming the camera opens, without ever
+  running the capture pipeline), all intentional, nothing worth
+  automatically retrying.
 - `1`: a startup error (bad arguments, no display available, the
   camera failing to open).
 - `2`: the camera disconnected mid-session (gave up after enough

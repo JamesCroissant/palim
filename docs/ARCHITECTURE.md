@@ -2583,3 +2583,28 @@ binary's distinct behavior in this headless, camera-less container:
 fails instead with "Failed to open camera at /dev/video0" -- a
 different, specific message a normal run (which fails at the display
 check first) never reaches here; `palim --help` lists `[--check]`.
+
+## Phase 53: README's exit-code list never mentioned `--check` either
+
+The same gap Phase 43 already found and fixed once for `--version`
+turned up again for `--check` (Phase 52): the `0` bullet in README's
+"Exit codes" section still only named "Esc, `Ctrl-C`/`kill`, `--help`,
+or `--version`" as the normal, intentional exit-0 cases, never updated
+when `--check` was added right alongside them -- `main.cpp` returns `0`
+from `--check`'s own success branch the same immediate, no-camera-loop
+way `--help`/`--version` do (confirmed directly: `grep -n "config.check"
+src/main.cpp` shows the success path returning `0` right after
+`isOpened()` is confirmed, before `cv::namedWindow()` or any worker
+thread ever starts). `--dry-run` still correctly stays out of this list
+for the exact reason Phase 43's own entry already gives -- it runs the
+full pipeline and exits through the normal `0`/`1`/`2` paths, not an
+immediate no-camera exit.
+
+`--check`'s own *failure* case (the camera failing to open) needed no
+change: it already falls under the `1` bullet's existing "the camera
+failing to open" wording, which was never specific to any one flag.
+
+Added `--check` to the `0` bullet, right after `--version`.
+
+**Verified**: comment/documentation-only change, no code touched; full
+`ctest` suite (180 tests) confirmed still green, unaffected.
