@@ -33,14 +33,17 @@ jobs:
       # error:" text, --version's stdout) has no coverage here at all,
       # the same gap focus-monitor's own CI closed for its one binary.
       # This runner is headless (no DISPLAY/WAYLAND_DISPLAY) and has no
-      # camera, so palim itself can only be smoke-tested up through its
-      # own no-display check -- --help/--version/an unrecognized flag/no
-      # args all return before ever touching a camera, which is exactly
-      # as far as this can reach without one. palim-timeline needs
-      # neither a display nor a camera, so its own real-directory
-      # listing path (a nonexistent commits dir reporting none found,
-      # rather than erroring) is reachable here too, unlike palim's own
-      # equivalent.
+      # camera, so a plain palim run can only be smoke-tested up through
+      # its own no-display check -- --help/--version/an unrecognized
+      # flag/no args all return before ever touching a camera. --check
+      # (Phase 52) reaches one step further than that without needing an
+      # actual camera: it skips the display check entirely and goes
+      # straight to the real camera-open attempt, so its own failure
+      # message here is direct, isolated proof that path was reached
+      # (see its own comment below). palim-timeline needs neither a
+      # display nor a camera, so its own real-directory listing path (a
+      # nonexistent commits dir reporting none found, rather than
+      # erroring) is reachable here too, unlike palim's own equivalent.
       - name: Smoke-test the real binaries
         working-directory: build
         run: |
