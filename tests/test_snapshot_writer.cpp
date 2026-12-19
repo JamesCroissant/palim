@@ -119,6 +119,22 @@ TEST_F(SnapshotWriterTest, IgnoresNonNumericSubdirectories) {
     EXPECT_TRUE(std::filesystem::exists(dir / "002"));
 }
 
+// listCommitDirs's own comment already names this exact case ("a
+// numeric name too long for int -- skip it"), but nothing exercised it:
+// an all-digits directory name past INT_MAX makes std::stoi throw
+// std::out_of_range, caught and skipped the same way a non-numeric name
+// already is above -- not a crash, and not silently wrapped/truncated
+// into some bogus small ID that could then collide with a real commit.
+TEST_F(SnapshotWriterTest, IgnoresNumericSubdirectoryNamesTooLongForInt) {
+    std::filesystem::create_directories(dir / "99999999999");  // digits only, overflows int
+    std::filesystem::create_directories(dir / "001");
+
+    palim::SnapshotWriter writer(dir);
+    writer.write(makeCommitEvent());
+
+    EXPECT_TRUE(std::filesystem::exists(dir / "002"));
+}
+
 // maxCommits defaults to 0 (unlimited) -- writing well past any
 // plausible cap must never delete anything, matching this project's
 // behavior before the cap existed.
