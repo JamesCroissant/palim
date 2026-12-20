@@ -528,4 +528,40 @@ TEST(ListCommits, NumericIdsSortBeforeAStrayNonNumericEntryEvenAcrossDigitWidths
     std::filesystem::remove_all(root);
 }
 
+// A numeric-looking directory name too long to fit in an int --
+// parseCommitId's own std::stoi throws std::out_of_range for it, caught
+// and treated as "no parsed ID" (see parseCommitId's own comment) -- has
+// to rank the same way a genuinely non-numeric stray entry already does:
+// after every directory with a real parsed ID. Nothing exercised this
+// specific branch before: every existing non-numeric test case used a
+// name ("5_quarantine") that was never all-digits to begin with, so it
+// never reached parseCommitId's std::stoi call, let alone its catch
+// block.
+TEST(CommitDirectoryLessThan, NumericIdSortsBeforeATooLongForIntNumericName) {
+    EXPECT_TRUE(palim::commitDirectoryLessThan("999", "99999999999"));
+    EXPECT_FALSE(palim::commitDirectoryLessThan("99999999999", "999"));
+}
+
+// End-to-end companion, through the real listCommits() entry point.
+TEST(ListCommits, NumericIdSortsBeforeATooLongForIntNumericName) {
+    const std::filesystem::path root =
+        std::filesystem::temp_directory_path() / "palim_test_list_commits_overflow_id";
+    std::filesystem::remove_all(root);
+    for (const std::string id : {"99999999999", "999"}) {
+        std::filesystem::create_directories(root / id);
+        std::ofstream file(root / id / "metadata.json");
+        file << R"({"timestamp": ")" << id << R"(", "change_score": 0, "sharpness_score": 0,
+                "camera": {"width": 0, "height": 0, "exposure_auto": null, "exposure_absolute": null,
+                           "gain": null, "white_balance_auto": null, "white_balance_temperature": null},
+                "git": {"available": false}})";
+    }
+
+    auto commits = palim::listCommits(root);
+    ASSERT_EQ(commits.size(), 2u);
+    EXPECT_EQ(commits[0].id, "999");
+    EXPECT_EQ(commits[1].id, "99999999999");
+
+    std::filesystem::remove_all(root);
+}
+
 }  // namespace
