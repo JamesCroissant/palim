@@ -2608,3 +2608,56 @@ Added `--check` to the `0` bullet, right after `--version`.
 
 **Verified**: comment/documentation-only change, no code touched; full
 `ctest` suite (180 tests) confirmed still green, unaffected.
+
+## Phase 54: a `--config`-file value (or a value from a shell-less launch context) never got the shell's own `~` expansion
+
+A sibling project in this account (focus-monitor) found and fixed the
+exact same gap in its own CLI parsing a day before this one: a value
+typed directly on a real interactive shell's command line already gets
+a leading `~` expanded to `$HOME` by the shell itself, before the
+program's own argument parser ever sees `argv` -- but that courtesy
+quietly stops at the edge of anything that isn't an interactive shell.
+palim has the identical shape of gap, just on its own three path-typed
+flags instead of focus-monitor's: a value read back out of a `--config`
+file (`readConfigFileArgs` has no shell of its own to expand anything
+for it) never gets it, and neither does this program launched from a
+context that never runs through a shell at all (a systemd unit's plain
+`ExecStart=` with a literal `--output-dir ~/...` argument, a script
+calling `execve()` directly with a literal `argv`).
+
+Confirmed the gap was real here too, not just a plausible-sounding
+inference from a sibling project's own fix: `parseArgs({"--output-dir",
+"~/mycommits"}, "/home/alice")` left `outputDir` as the literal,
+un-expanded string `"~/mycommits"` -- `SnapshotWriter` would then try to
+create a directory named `~` in whatever the current working directory
+happened to be, rather than `/home/alice/mycommits`, the first time a
+commit actually needed writing.
+
+Added `expandHomeDirTilde(value, homeDir)` in `config.cpp`: expands a
+bare `"~"` or a `"~/..."` prefix to `homeDir`, deliberately leaving
+`"~username"` (a different user's home directory -- a real shell-level
+user-database lookup this function doesn't attempt) and anything else
+untouched; `homeDir == nullptr` or `""` (unset/emptily-set `HOME`)
+leaves `value` untouched too, the same as every other `homeDir`-aware
+code path in this file already does. Applied at the three real
+`parseArgs` call sites that take a user-typed path: `--device`'s own
+value, `--output-dir`'s own value, and `--config`'s own `PATH` value
+(the one that decides which file `readConfigFileArgs` actually opens).
+
+Added `OutputDirExpandsATildePrefix`, `DeviceExpandsATildePrefix`,
+`ConfigFlagPathExpandsATildePrefix`,
+`OutputDirSetViaConfigFileExpandsATildePrefix`,
+`TildeUsernamePrefixIsLeftUnexpanded`, and
+`NullHomeDirLeavesATildePrefixUnexpanded` in `tests/test_config.cpp`.
+
+**Verified**: confirmed load-bearing -- temporarily reduced
+`expandHomeDirTilde` to a bare pass-through (`(void)homeDir; return
+value;`) and got exactly the first four of those six tests fail (the
+"leave alone"/null-or-empty-`homeDir` tests correctly kept passing,
+since a plain pass-through still satisfies "do nothing" for those);
+restored and reconfirmed the full `ctest` suite (189 tests, up from
+183) green, clean under `-Wall -Wextra -Wshadow -Wpedantic -Werror`.
+Re-ran the original repro against the real library code and confirmed
+`--output-dir ~/mycommits` now resolves to the real home directory
+instead of the literal string. Documented in README.md, right after
+the `--config` override-priority paragraph it extends.

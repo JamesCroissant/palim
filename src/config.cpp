@@ -131,6 +131,41 @@ std::vector<std::string> readConfigFileArgs(const std::string& path) {
 // path is.
 const char* kDefaultConfigFileName = ".palim.conf";
 
+// Expands a leading "~" (bare, or followed by "/...") to homeDir -- the
+// same shorthand a real interactive shell already expands, on its own,
+// for a value typed directly on a real command line, before this
+// program ever sees argv. That courtesy quietly stops at the edge of
+// anything that isn't an interactive shell, though: a value read back
+// out of a --config file (readConfigFileArgs above has no shell of its
+// own to do this), or this whole program launched from a context that
+// never runs through a shell at all (a systemd unit's plain ExecStart=
+// with a literal "--output-dir ~/..." argument, a script calling
+// execve() directly). Confirmed directly, not just by inspection:
+// parseArgs({"--output-dir", "~/mycommits"}, "/home/alice") left
+// outputDir as the literal, un-expanded string "~/mycommits" before
+// this existed -- SnapshotWriter would then try to create a directory
+// named "~" in the current directory rather than
+// /home/alice/mycommits. Deliberately narrow, the same as the sibling
+// focus-monitor project's own identical fix: only a bare "~" or
+// "~/..." expands (the one shape every shell's own tilde expansion
+// needs no external user-database lookup for); "~username" (a
+// different user's home directory) is left exactly as written, and
+// homeDir == nullptr or "" (unset/emptily-set HOME) leaves `value`
+// untouched, same as every other homeDir-aware code path here already
+// does.
+std::string expandHomeDirTilde(const std::string& value, const char* homeDir) {
+    if (homeDir == nullptr || homeDir[0] == '\0') {
+        return value;
+    }
+    if (value == "~") {
+        return homeDir;
+    }
+    if (value.rfind("~/", 0) == 0) {
+        return std::string(homeDir) + value.substr(1);
+    }
+    return value;
+}
+
 }  // namespace
 
 Config parseArgs(const std::vector<std::string>& args, const char* homeDir) {
@@ -174,7 +209,7 @@ Config parseArgs(const std::vector<std::string>& args, const char* homeDir) {
         bool haveConfigFlag = false;
         for (std::size_t i = 0; i < args.size(); ++i) {
             if (args[i] == "--config") {
-                configPath = nextValue(args[i], args, i);
+                configPath = expandHomeDirTilde(nextValue(args[i], args, i), homeDir);
                 haveConfigFlag = true;
                 continue;
             }
@@ -205,7 +240,7 @@ Config parseArgs(const std::vector<std::string>& args, const char* homeDir) {
         const std::string& arg = effectiveArgs[i];
 
         if (arg == "--device") {
-            config.devicePath = nextValue(arg, effectiveArgs, i);
+            config.devicePath = expandHomeDirTilde(nextValue(arg, effectiveArgs, i), homeDir);
         } else if (arg == "--width") {
             config.width = parseIntAtLeast(arg, nextValue(arg, effectiveArgs, i), 1);
         } else if (arg == "--height") {
@@ -216,7 +251,7 @@ Config parseArgs(const std::vector<std::string>& args, const char* homeDir) {
             config.stableDuration =
                 std::chrono::milliseconds(parseIntAtLeast(arg, nextValue(arg, effectiveArgs, i), 0));
         } else if (arg == "--output-dir") {
-            config.outputDir = nextValue(arg, effectiveArgs, i);
+            config.outputDir = expandHomeDirTilde(nextValue(arg, effectiveArgs, i), homeDir);
         } else if (arg == "--frame-history-capacity") {
             config.frameHistoryCapacity = parseIntAtLeast(arg, nextValue(arg, effectiveArgs, i), 1);
         } else if (arg == "--max-commits") {

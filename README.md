@@ -306,6 +306,18 @@ Any of the same flags also passed on the real command line still win
 over the file's own value -- `--config` just fills in whatever the
 command line doesn't already specify, not the other way around.
 
+`--device`, `--output-dir`, and `--config`'s own `PATH` all expand a
+leading `~` (bare, or followed by `/...`) to `$HOME`, the same shorthand
+a real interactive shell already expands on its own for a value typed
+directly on the command line -- but a value read back out of a
+`--config` file (no shell involved at all), or this program launched
+from a context that never runs through a shell in the first place (a
+systemd unit's plain `ExecStart=`), never got that courtesy before. So
+`--output-dir ~/palim-commits` inside `~/.palim.conf` above now resolves
+to the real home directory, not a literal directory named `~` created
+under wherever `palim` happens to be run from. `~username` (a different
+user's home directory) is left exactly as written.
+
 If `--config` is never passed at all, `$HOME/.palim.conf` is loaded
 automatically when it exists (and simply ignored, not an error, when it
 doesn't -- not having set one up yet is the ordinary case):
@@ -387,6 +399,7 @@ Sections referenced below are from the original project spec; see
 - [x] `metadata.json`'s JSON escaping covers every control character RFC 8259 requires, not just `"` and `\` -- a dirty file name containing a raw newline/tab no longer produces invalid JSON (Phase 50)
 - [x] `$HOME/.palim.conf` is loaded automatically when `--config` isn't passed at all, so a persistent preference never has to be typed out on every run (Phase 51)
 - [x] `--check` confirms the camera actually opens and exits, without ever needing a display or starting the capture pipeline -- for a systemd `ExecStartPre` check or a plain SSH session with no X forwarding, which even `--dry-run` can't do since it still runs the live preview window (Phase 52)
+- [x] `--device`, `--output-dir`, and `--config`'s own `PATH` all expand a leading `~` to `$HOME`, the same courtesy a real shell already gives a value typed on the command line but never extends to a `--config` file's own value or a shell-less launch context (Phase 54)
 - [ ] Physical-side "what" changed (object recognition, beyond the bounding box above)
 - [ ] "Possible cause" debugging suggestions
 

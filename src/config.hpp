@@ -134,6 +134,15 @@ struct Config {
 // skip this lookup entirely, which every test that doesn't care about
 // it already does implicitly.
 //
+// `homeDir` is also used to expand a leading "~" (bare, or followed by
+// "/...") to the real home directory in --device, --output-dir, and
+// --config's own PATH value -- see config.cpp's expandHomeDirTilde for
+// why: a value typed directly on a real interactive shell's command
+// line already gets this from the shell itself before parseArgs ever
+// sees it, but a value read back out of a --config file, or this whole
+// program launched from a context with no shell at all (a systemd
+// unit's plain ExecStart=), never would otherwise.
+//
 // --help/-h anywhere in `args` short-circuits all of the above: returns
 // immediately with Config::helpRequested == true, without validating
 // (or even looking at) anything else in `args` -- including --config or

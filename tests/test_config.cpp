@@ -418,4 +418,68 @@ TEST(ParseArgs, EmptyHomeDirSkipsTheDefaultConfigLookup) {
     EXPECT_EQ(result.width, 1280);
 }
 
+// A value typed directly on a real interactive shell's command line
+// already gets "~" expanded by the shell itself, before parseArgs ever
+// sees argv -- but --output-dir/--device/--config's own PATH can all
+// also come from a --config file (no shell involved at all) or from a
+// context that never runs through a shell in the first place (a
+// systemd unit's plain ExecStart=). These three cover each of those
+// real call sites directly, the same "typed on the command line" shape
+// every other --config-file-vs-command-line test in this file already
+// exercises, just for a tilde instead of an ordinary flag value.
+TEST(ParseArgs, OutputDirExpandsATildePrefix) {
+    const TempHomeDir home;
+    const auto result = palim::parseArgs({"--output-dir", "~/mycommits"}, home.path().c_str());
+    EXPECT_EQ(result.outputDir, home.path() + "/mycommits");
+}
+
+TEST(ParseArgs, DeviceExpandsATildePrefix) {
+    const TempHomeDir home;
+    const auto result = palim::parseArgs({"--device", "~/fake-video-device"}, home.path().c_str());
+    EXPECT_EQ(result.devicePath, home.path() + "/fake-video-device");
+}
+
+// No file actually exists at the expanded path, so this still throws
+// (MissingConfigFileThrows already covers that generally) -- what this
+// test actually checks is *which* path readConfigFileArgs tried to
+// open: the error message names the expanded path, not the literal
+// "~/nonexistent.conf" it would name without this fix.
+TEST(ParseArgs, ConfigFlagPathExpandsATildePrefix) {
+    const TempHomeDir home;
+    try {
+        palim::parseArgs({"--config", "~/nonexistent.conf"}, home.path().c_str());
+        FAIL() << "expected std::invalid_argument";
+    } catch (const std::invalid_argument& e) {
+        EXPECT_NE(std::string(e.what()).find(home.path() + "/nonexistent.conf"), std::string::npos);
+    }
+}
+
+// --output-dir set via a --config file (no shell involved at all, the
+// exact call site that motivated this fix) expands the same way a
+// command-line value does.
+TEST(ParseArgs, OutputDirSetViaConfigFileExpandsATildePrefix) {
+    const TempHomeDir home;
+    const TempConfigFile config("--output-dir ~/mycommits\n");
+    const auto result = palim::parseArgs({"--config", config.path()}, home.path().c_str());
+    EXPECT_EQ(result.outputDir, home.path() + "/mycommits");
+}
+
+// "~username" (a different user's home directory -- a real shell-level
+// lookup expandHomeDirTilde doesn't attempt) is left exactly as
+// written, not guessed at.
+TEST(ParseArgs, TildeUsernamePrefixIsLeftUnexpanded) {
+    const TempHomeDir home;
+    const auto result = palim::parseArgs({"--output-dir", "~bob/mycommits"}, home.path().c_str());
+    EXPECT_EQ(result.outputDir, "~bob/mycommits");
+}
+
+// homeDir == nullptr (the default) leaves a tilde-prefixed value
+// completely untouched, the same as every other homeDir-aware code
+// path in this file already does -- there's nowhere for it to expand
+// to.
+TEST(ParseArgs, NullHomeDirLeavesATildePrefixUnexpanded) {
+    const auto result = palim::parseArgs({"--output-dir", "~/mycommits"});
+    EXPECT_EQ(result.outputDir, "~/mycommits");
+}
+
 }  // namespace
