@@ -256,4 +256,73 @@ TEST(FormatCommit, OmitsGitSummaryWhenUnavailable) {
     EXPECT_EQ(palim::formatCommit(c).find("git:"), std::string::npos);
 }
 
+TEST(FormatDuration, FormatsSecondsBelowAMinute) {
+    EXPECT_EQ(palim::formatDuration(0), "0s");
+    EXPECT_EQ(palim::formatDuration(45), "45s");
+}
+
+TEST(FormatDuration, FormatsMinutesAndSecondsBelowAnHour) {
+    EXPECT_EQ(palim::formatDuration(65), "1m 5s");
+    EXPECT_EQ(palim::formatDuration(599), "9m 59s");
+}
+
+// 3600 seconds is exactly one hour -- the boundary where this should
+// switch from "Xm Ys" to "Xh Ym" (and drop seconds entirely, the
+// coarsest-two-units contract formatDuration's own doc comment states).
+TEST(FormatDuration, FormatsHoursAndMinutesAtAndAboveAnHour) {
+    EXPECT_EQ(palim::formatDuration(3600), "1h 0m");
+    EXPECT_EQ(palim::formatDuration(3661), "1h 1m");
+    EXPECT_EQ(palim::formatDuration(7200 + 15 * 60), "2h 15m");
+}
+
+TEST(FormatSummary, SingularWordingForExactlyOneCommit) {
+    CommitMetadata c;
+    c.timestamp = "2026-11-03T10:00:00";
+    EXPECT_EQ(palim::formatSummary({c}), "1 commit\n");
+}
+
+TEST(FormatSummary, PluralWordingForZeroOrSeveralCommits) {
+    EXPECT_EQ(palim::formatSummary({}), "0 commits\n");
+
+    CommitMetadata a, b;
+    a.timestamp = "2026-11-03T10:00:00";
+    b.timestamp = "2026-11-03T10:00:05";
+    EXPECT_EQ(palim::formatSummary({a, b}), "2 commits over 5s\n");
+}
+
+// listCommits sorts by numeric ID, so front()/back() are the earliest
+// and latest commits by construction -- this only has to confirm the
+// span is measured end-to-end, not pairwise between every consecutive
+// commit along the way.
+TEST(FormatSummary, SpansFromTheFirstCommitToTheLastAcrossIntermediateOnes) {
+    CommitMetadata a, b, c;
+    a.timestamp = "2026-11-03T09:00:00";
+    b.timestamp = "2026-11-03T09:30:00";
+    c.timestamp = "2026-11-03T11:00:00";
+    EXPECT_EQ(palim::formatSummary({a, b, c}), "3 commits over 2h 0m\n");
+}
+
+// A hand-edited or corrupted "timestamp" field (or one from before that
+// field existed, read back as "" -- see commit_metadata.cpp's own
+// extractRawValue fallback) shouldn't crash formatSummary or report a
+// nonsensical span: the count still prints, just without "over ...".
+TEST(FormatSummary, OmitsTheDurationClauseWhenATimestampDoesNotParse) {
+    CommitMetadata a, b;
+    a.timestamp = "";
+    b.timestamp = "2026-11-03T10:00:05";
+    EXPECT_EQ(palim::formatSummary({a, b}), "2 commits\n");
+}
+
+// A hand-edited metadata.json could leave the *last* (by sorted/numeric
+// ID order) commit's timestamp earlier than the first's -- reporting a
+// negative duration would be nonsensical, so this falls back to
+// omitting "over ..." the same way an unparseable timestamp does, rather
+// than printing something like "over -5s".
+TEST(FormatSummary, OmitsTheDurationClauseWhenTheLastTimestampPrecedesTheFirst) {
+    CommitMetadata a, b;
+    a.timestamp = "2026-11-03T10:00:05";
+    b.timestamp = "2026-11-03T10:00:00";
+    EXPECT_EQ(palim::formatSummary({a, b}), "2 commits\n");
+}
+
 }  // namespace

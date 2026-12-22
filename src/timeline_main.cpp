@@ -49,6 +49,7 @@ int main(int argc, char** argv) {
     }
 
     std::cout << "Experiment Timeline\n\n";
+    std::cout << palim::formatSummary(commits) << "\n";
     for (std::size_t i = 0; i < commits.size(); ++i) {
         std::cout << palim::formatCommit(commits[i]);
 

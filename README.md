@@ -167,9 +167,13 @@ device present, a non-V4L2 device), and `palim-timeline`'s own output
 formatting (`timeline_format`: hash truncation, the `?`-for-unsupported-
 control convention, that a file going from dirty back to clean is
 deliberately *not* reported, since that diff is one-directional by
-design, and that a resolution change between consecutive commits is
+design, that a resolution change between consecutive commits is
 reported as one combined `WxH -> WxH` line rather than two separate
-width/height lines). `Camera::grab()` against real hardware isn't covered here —
+width/height lines, and the summary line's own singular/plural wording,
+end-to-end (not gap-summed) span measurement across intermediate
+commits, and graceful fallback to just the commit count when a
+timestamp doesn't parse or the span would come out negative).
+`Camera::grab()` against real hardware isn't covered here —
 that needs an actual camera. Pass `-DPALIM_BUILD_TESTS=OFF` to `cmake`
 to skip building the test suite (and its GTest dependency) entirely.
 
@@ -353,14 +357,34 @@ abstraction here on purpose (see the project's own learning goals in
 ./build/palim-timeline --version  # or -v
 ```
 
-Prints each commit's change score, sharpness, changed region (when
-one was localized), camera settings, and Git state in order, calling
-out any camera setting or Git state (commit hash, newly modified
-files) that changed since the previous commit. `--help`/`-h` takes
-priority over the positional directory argument, the same way `palim`'s
-own `--help` does; `--version`/`-v` prints `palim-timeline <commit>`
-and exits `0`, same as `palim`'s own `--version` (`--help` wins if both
-are somehow passed together).
+Prints a one-line summary (how many commits, and the span from the
+first to the last) right after the header, then each commit's change
+score, sharpness, changed region (when one was localized), camera
+settings, and Git state in order, calling out any camera setting or Git
+state (commit hash, newly modified files) that changed since the
+previous commit:
+
+```
+Experiment Timeline
+
+12 commits over 2h 42m
+
+#001  2026-12-22T09:00:00
+  change: 12.3%   sharpness: 500.1
+  camera: 1280x720
+  ...
+```
+
+The span is measured end to end (first commit's timestamp to the
+last's), not summed across the gaps between consecutive commits, and is
+left off entirely -- showing just the commit count -- for a single
+commit, or when a timestamp can't be parsed back (a hand-edited or
+corrupted `metadata.json`, or one written before the `"timestamp"`
+field existed at all). `--help`/`-h` takes priority over the positional
+directory argument, the same way `palim`'s own `--help` does;
+`--version`/`-v` prints `palim-timeline <commit>` and exits `0`, same as
+`palim`'s own `--version` (`--help` wins if both are somehow passed
+together).
 
 ## Roadmap
 
@@ -400,6 +424,7 @@ Sections referenced below are from the original project spec; see
 - [x] `$HOME/.palim.conf` is loaded automatically when `--config` isn't passed at all, so a persistent preference never has to be typed out on every run (Phase 51)
 - [x] `--check` confirms the camera actually opens and exits, without ever needing a display or starting the capture pipeline -- for a systemd `ExecStartPre` check or a plain SSH session with no X forwarding, which even `--dry-run` can't do since it still runs the live preview window (Phase 52)
 - [x] `--device`, `--output-dir`, and `--config`'s own `PATH` all expand a leading `~` to `$HOME`, the same courtesy a real shell already gives a value typed on the command line but never extends to a `--config` file's own value or a shell-less launch context (Phase 54)
+- [x] `palim-timeline` prints a one-line summary (commit count, and the end-to-end span from the first commit to the last) right after its header, instead of making the commit count and overall duration something you have to work out by scrolling and reading timestamps by hand (Phase 55)
 - [ ] Physical-side "what" changed (object recognition, beyond the bounding box above)
 - [ ] "Possible cause" debugging suggestions
 

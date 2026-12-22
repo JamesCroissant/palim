@@ -79,4 +79,24 @@ std::string formatGitChange(const CommitMetadata& before, const CommitMetadata& 
 // available).
 std::string formatCommit(const CommitMetadata& c);
 
+// "<N>s"/"<N>m <N>s"/"<N>h <N>m", the coarsest two units that still
+// convey the actual span -- a 2-day experiment reported down to the
+// second would be harder to read, not more informative. `totalSeconds`
+// must be >= 0 (formatSummary below only ever calls this after
+// confirming the later timestamp isn't earlier than the first one).
+std::string formatDuration(long long totalSeconds);
+
+// "<N> commit(s)", plus "over <formatDuration(...)>" when at least two
+// commits have timestamps that parse (as SnapshotWriter::formatTimestamp
+// wrote them) and the last one isn't earlier than the first -- the
+// at-a-glance "how much ground did this experiment actually cover"
+// palim-timeline's per-commit listing doesn't answer on its own, since
+// that means scrolling to the first and last entries and reading the
+// timestamps by hand. Only ever omits the "over ..." clause (not the
+// whole line) when there's nothing meaningful to measure: a single
+// commit, or a timestamp this build can't parse (a hand-edited or
+// corrupted metadata.json, or one written before the "timestamp" field
+// existed at all).
+std::string formatSummary(const std::vector<CommitMetadata>& commits);
+
 }  // namespace palim

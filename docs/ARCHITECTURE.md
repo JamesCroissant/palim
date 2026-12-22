@@ -2661,3 +2661,82 @@ Re-ran the original repro against the real library code and confirmed
 `--output-dir ~/mycommits` now resolves to the real home directory
 instead of the literal string. Documented in README.md, right after
 the `--config` override-priority paragraph it extends.
+
+## Phase 55: `palim-timeline` never said how many commits there were, or over how long
+
+Every other piece of this project's own "git for the physical world"
+framing has a software-Git analog it deliberately echoes -- `git log`
+tells you up front how many commits exist and roughly how far back they
+go, the moment you run it, without making you scroll to the first and
+last entries and read their timestamps by hand. `palim-timeline` had no
+equivalent: it went straight from the `Experiment Timeline` header into
+the full per-commit listing, so "how many commits are even in here?"
+and "how much ground did this experiment actually cover?" both required
+counting entries and doing the timestamp arithmetic yourself -- a real
+gap for exactly the kind of multi-hour (or multi-day) unattended run
+`--max-commits` (Phase 17) and `--config`/`$HOME/.palim.conf` (Phases
+49/51) already exist to support, where the full listing can run to
+dozens or hundreds of entries.
+
+Added `formatSummary(commits)` to `timeline_format.cpp`/`.hpp`: `"<N>
+commit(s)"`, plus `" over <formatDuration(...)>"` when there are at
+least two commits and both the first's and the last's `"timestamp"`
+fields (in `listCommits`'s own numeric-ID order -- see
+`commitDirectoryLessThan`'s own comment -- which matches chronological
+order under any normal run) parse back into a time the last one isn't
+earlier than. `timeline_main.cpp` now prints it right after the header,
+before the per-commit loop, the same "overview first, detail below"
+ordering real `git log --stat`'s own summary line already follows.
+
+Measuring the span needed a new small helper, `parseTimestamp()`
+(anonymous-namespace, `timeline_format.cpp`): parses a `"timestamp"`
+string exactly the format `SnapshotWriter::formatTimestamp` wrote it in
+(`"%Y-%m-%dT%H:%M:%S"`, via `localtime_r`) back into a `std::time_t` via
+`std::get_time`/`std::mktime` -- the literal inverse operation.
+`std::mktime` interprets a `std::tm` as *local* time, so the round trip
+is self-consistent as long as the same timezone/DST rules were in
+effect when both endpoints' timestamps were originally written; the one
+exception (a run straddling a DST transition) only skews the reported
+span by an hour, never crashes or misorders anything. A timestamp that
+doesn't match the format at all -- a hand-edited or corrupted
+`metadata.json`, or one read back from before the `"timestamp"` field
+existed, which `commit_metadata.cpp`'s own `extractRawValue` already
+falls back to `""` for -- returns `std::nullopt` rather than throwing,
+the same "malformed input degrades gracefully, never crashes the whole
+read" convention `extractBoundedInt`/`extractOptionalInt` already follow
+for every other field in this same file's reading path. `formatSummary`
+also refuses to report a span when the parsed "last" timestamp comes out
+earlier than the parsed "first" one (a hand-edited file could easily
+produce that) rather than printing something like `"over -5s"` --
+leaving just the commit count, the same fallback a parse failure gets.
+
+`formatDuration(totalSeconds)` renders the span as the coarsest two
+units that still convey it (`"45s"`, `"1m 5s"`, `"2h 15m"`) rather than
+down to the second for a multi-hour run, which would be harder to read,
+not more informative -- exposed as its own public function (like
+`formatShortHash`) so its three bands and their boundaries (59s/60s,
+59m59s/1h0m) are each tested directly.
+
+Added `FormatDuration.FormatsSecondsBelowAMinute`,
+`FormatDuration.FormatsMinutesAndSecondsBelowAnHour`,
+`FormatDuration.FormatsHoursAndMinutesAtAndAboveAnHour`,
+`FormatSummary.SingularWordingForExactlyOneCommit`,
+`FormatSummary.PluralWordingForZeroOrSeveralCommits`,
+`FormatSummary.SpansFromTheFirstCommitToTheLastAcrossIntermediateOnes`,
+`FormatSummary.OmitsTheDurationClauseWhenATimestampDoesNotParse`, and
+`FormatSummary.OmitsTheDurationClauseWhenTheLastTimestampPrecedesTheFirst`
+to `tests/test_timeline_format.cpp`.
+
+**Verified**: confirmed load-bearing -- temporarily dropped the `*last
+>= *first` guard (leaving only `first && last`) and got exactly
+`OmitsTheDurationClauseWhenTheLastTimestampPrecedesTheFirst` fail, with
+the actual output showing the exact nonsensical case this guard exists
+to prevent (`"2 commits over -5s"` instead of the expected `"2
+commits"`); restored and reconfirmed the full `ctest` suite (197 tests,
+up from 189) green, clean under `-Wall -Wextra -Wshadow -Wpedantic
+-Werror`. Also ran the real `palim-timeline` binary against a
+hand-built three-commit directory with timestamps 2h42m apart and
+confirmed it printed `"3 commits over 2h 42m"` right after the header,
+matching `formatDuration`'s own coarsest-two-units output exactly.
+Documented in README.md's "Viewing the timeline" section (with a sample
+summary line) and its Testing section.
