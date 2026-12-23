@@ -84,11 +84,26 @@ TEST(ParseArgs, OverridesMaxCommits) {
     EXPECT_EQ(config.maxCommits, 50);
 }
 
-// 0 (the sentinel for "unlimited") and negative values are both
-// rejected explicitly -- a user wanting "unlimited" just omits the
-// flag, matching every other capped flag's convention in this parser.
-TEST(ParseArgs, NonPositiveMaxCommitsThrows) {
-    EXPECT_THROW(palim::parseArgs({"--max-commits", "0"}), std::invalid_argument);
+// Unlike every other capped flag in this parser, --max-commits's own
+// default (0) *is* a legal, meaningful value -- Config::maxCommits's
+// own comment and SnapshotWriter::prune() both treat 0 as "unlimited,"
+// not a sentinel this parser should refuse. A user has to be able to
+// explicitly assert it, not just omit the flag: once a --config file
+// (or $HOME/.palim.conf) sets --max-commits to some finite cap, merely
+// omitting --max-commits on the real command line leaves that file's
+// value in effect -- it doesn't force unlimited -- so --max-commits 0
+// on the real command line is the only way to override a file's finite
+// cap back to unlimited, the exact override README.md's own flag table
+// documents ("a same-named flag that actually appears on the real
+// command line always overrides the file's own value") for every flag.
+TEST(ParseArgs, ExplicitZeroMaxCommitsMeansUnlimited) {
+    const auto config = palim::parseArgs({"--max-commits", "0"});
+    EXPECT_EQ(config.maxCommits, 0);
+}
+
+// Only negative values are nonsense here -- a cap can't be less than
+// no cap at all.
+TEST(ParseArgs, NegativeMaxCommitsThrows) {
     EXPECT_THROW(palim::parseArgs({"--max-commits", "-5"}), std::invalid_argument);
 }
 
@@ -171,7 +186,7 @@ TEST(ParseArgs, NonPositiveOrEvenBlurKernelSizeThrows) {
     EXPECT_THROW(palim::parseArgs({"--blur-kernel-size", "10"}), std::invalid_argument);
 }
 
-// Same gap NonPositiveFrameHistoryCapacityThrows/NonPositiveMaxCommitsThrows
+// Same gap NonPositiveFrameHistoryCapacityThrows/NegativeMaxCommitsThrows
 // above already cover for their own flags -- this was the one remaining
 // hardcoded capture-thread constant main.cpp never exposed.
 TEST(ParseArgs, OverridesMaxConsecutiveGrabFailures) {
@@ -341,6 +356,19 @@ TEST(ParseArgs, CommandLineFlagOverridesTheSameFlagInTheConfigFile) {
     EXPECT_EQ(afterConfig.width, 1920);
     const auto beforeConfig = palim::parseArgs({"--width", "1920", "--config", config.path()});
     EXPECT_EQ(beforeConfig.width, 1920);
+}
+
+// The motivating scenario for ExplicitZeroMaxCommitsMeansUnlimited above:
+// a config file pins --max-commits to a finite cap, and the real command
+// line's own "--max-commits 0" has to be able to override it back to
+// unlimited the same way CommandLineFlagOverridesTheSameFlagInTheConfigFile
+// just above already confirms for an ordinary value -- not a special case
+// that's quietly exempt from the one override mechanism every other flag
+// gets.
+TEST(ParseArgs, CommandLineCanOverrideAFiniteMaxCommitsBackToUnlimited) {
+    const TempConfigFile config("--max-commits 50\n");
+    const auto config2 = palim::parseArgs({"--config", config.path(), "--max-commits", "0"});
+    EXPECT_EQ(config2.maxCommits, 0);
 }
 
 TEST(ParseArgs, MissingConfigFileThrows) {

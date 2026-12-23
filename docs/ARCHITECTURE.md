@@ -2740,3 +2740,61 @@ confirmed it printed `"3 commits over 2h 42m"` right after the header,
 matching `formatDuration`'s own coarsest-two-units output exactly.
 Documented in README.md's "Viewing the timeline" section (with a sample
 summary line) and its Testing section.
+
+## Phase 56: `--max-commits 0` couldn't override a `--config` file's finite cap back to unlimited
+
+Every other capped flag in `parseArgs` rejects its own default value as
+nonsense if typed explicitly (`--frame-history-capacity 0`,
+`--max-consecutive-grab-failures 0`) because none of their defaults
+*are* a value with its own meaning -- they're just ordinary starting
+points. `--max-commits` is the one exception: `Config::maxCommits`
+already defaults to `0`, and that `0` is itself a real, documented
+value, "unlimited," that `SnapshotWriter::prune()` explicitly checks
+for (`maxCommits_ <= 0` is a no-op). The CLI parser hadn't caught up to
+that: `--max-commits` used the same `parseIntAtLeast(arg, value, 1)`
+every other positive-only flag uses, so `--max-commits 0` on the real
+command line threw `"--max-commits must be >= 1, got '0'"` -- the one
+value matching this flag's own default was the one value its own flag
+couldn't be set to.
+
+That wasn't just a philosophical gap. README.md's flag table documents
+one override rule for every flag: "a same-named flag that actually
+appears on the real command line always overrides the file's own
+value." A `--config`/`$HOME/.palim.conf` setting `--max-commits 50` for
+everyday use had no way back to unlimited for a single run -- omitting
+`--max-commits` from the real command line doesn't mean unlimited, it
+means "whatever the file already set," so the file's `50` would keep
+winning no matter what. `--max-commits 0`, the one value that should
+have meant "no, really, unlimited this time," was exactly the value
+this parser refused.
+
+Confirmed directly: `parseArgs({"--max-commits", "0"})` threw before
+this fix; `parseArgs({"--config", <file with "--max-commits 50">,
+"--max-commits", "0"})` threw the same way, even though
+`CommandLineFlagOverridesTheSameFlagInTheConfigFile` already proves the
+override mechanism itself works fine for an ordinary value like
+`--width`.
+
+Changed `--max-commits`'s validation in `config.cpp` from
+`parseIntAtLeast(arg, value, 1)` to `parseIntAtLeast(arg, value, 0)` --
+negative values are still rejected (a cap can't be less than no cap at
+all), but `0` is now accepted the same as every other value this flag's
+own default already uses. Updated the doc comments on `parseArgs` in
+`config.hpp` and at the `--max-commits` call site in `config.cpp` to
+explain why this one flag's minimum differs from its neighbors.
+
+Renamed `NonPositiveMaxCommitsThrows` to `NegativeMaxCommitsThrows`
+(keeping only the `-5` case) and added
+`ExplicitZeroMaxCommitsMeansUnlimited` and
+`CommandLineCanOverrideAFiniteMaxCommitsBackToUnlimited` (the latter
+using the existing `TempConfigFile` fixture to reproduce the exact
+config-file-plus-override scenario above) to `tests/test_config.cpp`.
+
+**Verified**: confirmed load-bearing -- temporarily restored the old
+`parseIntAtLeast(arg, value, 1)` minimum and got exactly
+`ExplicitZeroMaxCommitsMeansUnlimited` and
+`CommandLineCanOverrideAFiniteMaxCommitsBackToUnlimited` fail (both with
+the original `"--max-commits must be >= 1, got '0'"` exception),
+nothing else; restored the fix and reconfirmed the full `ctest` suite
+(199 tests, up from 197) green. Documented in README.md's flag-rules
+paragraph, right where it lists each flag's own valid range.

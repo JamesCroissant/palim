@@ -275,9 +275,13 @@ All of that is configurable via flags instead of recompiling:
 | `--version` / `-v` | print `palim <commit>` (the exact commit this binary was built from) and exit `0` -- takes priority over every other flag except `--help` | — |
 | `--help` / `-h` | print usage and exit `0` -- takes priority over every other flag, valid or not | — |
 
-`--width`/`--height`/`--frame-history-capacity`/`--max-commits`/
+`--width`/`--height`/`--frame-history-capacity`/
 `--max-consecutive-grab-failures` must be
-positive, `--stable-ms` must be >= 0, `--threshold` must be a finite
+positive, `--max-commits` must be >= 0 (0 is accepted -- the same
+"unlimited" value it already defaults to, so a `--config`/
+`$HOME/.palim.conf` setting a finite cap can still be overridden back
+to unlimited from the real command line, the same way any other flag's
+file setting can be overridden), `--stable-ms` must be >= 0, `--threshold` must be a finite
 number >= 0, `--pixel-diff-threshold` must be between 0 and 254, and
 `--blur-kernel-size` must be a positive odd number -- each is rejected
 at parse time rather than silently accepted (a negative width/height

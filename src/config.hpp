@@ -96,12 +96,15 @@ struct Config {
 // above. Throws std::invalid_argument (with a human-readable message)
 // on an unrecognized flag, a missing value, a value that fails to parse
 // as the expected type, a value that parses but is out of range
-// (--width/--height/--frame-history-capacity/--max-commits <= 0,
-// --stable-ms < 0, --threshold non-finite or negative,
-// --pixel-diff-threshold outside 0-254, --blur-kernel-size not a
-// positive odd integer -- see config.cpp's
-// parseIntAtLeast/parseNonNegativeFiniteDouble/parseIntInRange/
-// parsePositiveOddInt), or a --config path that can't be opened.
+// (--width/--height/--frame-history-capacity <= 0, --max-commits < 0
+// (0 itself is accepted -- the same "unlimited" sentinel
+// Config::maxCommits already defaults to, not a value this parser
+// should refuse the one explicit way to request), --stable-ms < 0,
+// --threshold non-finite or negative, --pixel-diff-threshold outside
+// 0-254, --blur-kernel-size not a positive odd integer -- see
+// config.cpp's parseIntAtLeast/parseNonNegativeFiniteDouble/
+// parseIntInRange/parsePositiveOddInt), or a --config path that can't
+// be opened.
 //
 // Supported flags: --device <path>, --width <px>, --height <px>,
 // --threshold <percent>, --stable-ms <ms>, --output-dir <path>,

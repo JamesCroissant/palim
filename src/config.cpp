@@ -255,7 +255,26 @@ Config parseArgs(const std::vector<std::string>& args, const char* homeDir) {
         } else if (arg == "--frame-history-capacity") {
             config.frameHistoryCapacity = parseIntAtLeast(arg, nextValue(arg, effectiveArgs, i), 1);
         } else if (arg == "--max-commits") {
-            config.maxCommits = parseIntAtLeast(arg, nextValue(arg, effectiveArgs, i), 1);
+            // >= 0, not >= 1 like every other capped flag above: 0 is
+            // Config::maxCommits's own documented default, meaning
+            // "unlimited" (SnapshotWriter::prune() explicitly treats
+            // maxCommits_ <= 0 as a no-op), not a sentinel this parser
+            // should carve out as invalid. Rejecting it here used to
+            // mean a user's --config/$HOME/.palim.conf setting a finite
+            // cap (say, 50) could never be overridden back to unlimited
+            // from the real command line -- the one override mechanism
+            // this project documents for every flag ("a same-named flag
+            // that actually appears on the real command line always
+            // overrides the file's own value," README.md's own flag
+            // table) silently didn't hold for this specific value.
+            // "Just omit the flag," the workaround an earlier version of
+            // this comment suggested, doesn't actually work once a
+            // config file is already setting it -- omitting --max-commits
+            // on the command line leaves the file's own value in effect,
+            // it doesn't force unlimited. Only negative values are
+            // rejected now, the same as every other flag already treats
+            // "parses but is nonsensical."
+            config.maxCommits = parseIntAtLeast(arg, nextValue(arg, effectiveArgs, i), 0);
         } else if (arg == "--pixel-diff-threshold") {
             config.pixelDiffThreshold = parseIntInRange(arg, nextValue(arg, effectiveArgs, i), 0, 254);
         } else if (arg == "--blur-kernel-size") {
