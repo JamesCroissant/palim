@@ -429,6 +429,7 @@ Sections referenced below are from the original project spec; see
 - [x] `--check` confirms the camera actually opens and exits, without ever needing a display or starting the capture pipeline -- for a systemd `ExecStartPre` check or a plain SSH session with no X forwarding, which even `--dry-run` can't do since it still runs the live preview window (Phase 52)
 - [x] `--device`, `--output-dir`, and `--config`'s own `PATH` all expand a leading `~` to `$HOME`, the same courtesy a real shell already gives a value typed on the command line but never extends to a `--config` file's own value or a shell-less launch context (Phase 54)
 - [x] `palim-timeline` prints a one-line summary (commit count, and the end-to-end span from the first commit to the last) right after its header, instead of making the commit count and overall duration something you have to work out by scrolling and reading timestamps by hand (Phase 55)
+- [x] A dirty file name containing a literal `]` (an ordinary, valid filename character) no longer truncates `palim-timeline`'s whole `dirty_files` list down to nothing (Phase 57)
 - [ ] Physical-side "what" changed (object recognition, beyond the bounding box above)
 - [ ] "Possible cause" debugging suggestions
 

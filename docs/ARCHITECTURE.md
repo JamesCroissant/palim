@@ -2798,3 +2798,54 @@ the original `"--max-commits must be >= 1, got '0'"` exception),
 nothing else; restored the fix and reconfirmed the full `ctest` suite
 (199 tests, up from 197) green. Documented in README.md's flag-rules
 paragraph, right where it lists each flag's own valid range.
+
+## Phase 57: a dirty file name containing a literal `]` truncated `palim-timeline`'s whole `dirty_files` list
+
+`commit_metadata.cpp`'s `extractStringArray` (the reader for
+`metadata.json`'s `"dirty_files"` array) used to find the array's own
+closing `]` with a plain `json.find(']', arrayStart)`, then parse quoted
+string entries only within that pre-sliced span. That's the same class
+of mistake `findClosingQuote` already exists to avoid for a single
+string's own closing quote (see its own comment, and Phase 32): neither
+`"]"` nor `","` is a character `jsonEscape()` has any reason to escape,
+since neither is JSON-reserved, so an entirely ordinary, valid Unix
+filename containing one (`notes[draft].txt`, `a]weird.txt`) is written
+into the array completely literally. Finding the array's real end with a
+bracket search that doesn't know about string boundaries finds that
+embedded `]` first instead, slicing `content` short mid-string; the
+quote-scanning loop that follows then finds no complete quoted string at
+all inside that truncated slice and silently returns an empty list --
+not a parse error, not a partial list, just a confident wrong answer
+that a commit touched no dirty files when it actually touched several.
+
+Confirmed directly, not just reasoned about: writing a `dirty_files`
+array of `["a]weird.txt", "normal.txt"]` to a real `metadata.json` and
+reading it back through `readCommitMetadata` returned zero entries
+instead of two.
+
+Fixed by not pre-slicing on a bracket search at all. `extractStringArray`
+now walks forward from the array's `[`, and at each position asks which
+comes first: the next `]` or the next `"`. A quote coming first starts a
+real entry, parsed with the same quote-respecting `findClosingQuote`
+already used elsewhere -- which only ever looks for quotes, so an
+embedded `]` inside that entry's own content is correctly consumed as
+part of the string instead of mistaken for the array's end. A `]` coming
+first (nothing left before it but whitespace or a comma) is genuinely
+the end, since nothing else in this fixed schema can precede a real `]`.
+
+Added `DirtyFileWithEmbeddedBracketDoesNotTruncateTheArray` to
+`tests/test_commit_metadata.cpp`, covering both a bracket mid-filename
+(`notes[draft].txt`) and one that would have been mistaken for the
+array's own close (`a]weird.txt`), followed by an unremarkable third
+entry to confirm parsing resumes correctly afterward -- the same
+"prove it didn't just stop early" shape as
+`DirtyFileEndingInLiteralBackslashDoesNotCorruptParsing` already uses
+for a trailing backslash.
+
+**Verified**: confirmed load-bearing -- temporarily restored the old
+pre-slice-then-scan implementation (naive `arrayEnd = json.find(']',
+arrayStart)`, parsing only within `content`) and got exactly the new
+test fail, reporting an empty list instead of the three expected
+entries; restored the fix and reconfirmed the full `ctest` suite (200
+tests, up from 199) green, clean under
+`-Wall -Wextra -Wshadow -Wpedantic -Werror`.

@@ -249,6 +249,28 @@ std::optional<ChangedRegion> extractChangedRegion(const std::string& json) {
     return ChangedRegion{*x, *y, *w, *h};
 }
 
+// Finding the array's closing "]" up front, then parsing quoted strings
+// only within that pre-sliced span, used to get the slice itself wrong
+// whenever an entry's own content contains a literal "]" -- an entirely
+// ordinary, valid Unix filename character (e.g. "notes[draft].txt") that
+// jsonEscape() has no reason to escape, since "]" isn't a JSON-reserved
+// character. A naive json.find(']', arrayStart) finds that embedded "]"
+// first, slicing content short mid-string; the quote-scanning loop below
+// then finds no valid quote pair at all inside the truncated slice and
+// silently returns an empty list instead of the real one. Confirmed
+// directly: a dirty_files array containing "a]weird.txt" then
+// "normal.txt" read back as zero entries instead of two.
+//
+// Fixed by never pre-slicing on a bracket search at all: walk forward
+// from the array's "[", and at each step ask which comes first, the
+// next "]" or the next '"'. A quote coming first starts a real entry --
+// parsed with the same quote-respecting findClosingQuote() used
+// elsewhere, which only ever looks for quotes, so an embedded "]" inside
+// that entry's own content is correctly consumed as part of the string
+// instead of mistaken for the array's end. A "]" coming first (nothing
+// left but whitespace/commas before it) is genuinely the end: there is
+// no other character valid between entries in this schema that could
+// also precede a real "]".
 std::vector<std::string> extractStringArray(const std::string& json, const std::string& key) {
     std::vector<std::string> result;
     const std::string needle = "\"" + key + "\":";
@@ -257,23 +279,22 @@ std::vector<std::string> extractStringArray(const std::string& json, const std::
         return result;
     }
     auto arrayStart = json.find('[', keyPos);
-    auto arrayEnd = json.find(']', arrayStart);
-    if (arrayStart == std::string::npos || arrayEnd == std::string::npos) {
+    if (arrayStart == std::string::npos) {
         return result;
     }
 
-    const std::string content = json.substr(arrayStart + 1, arrayEnd - arrayStart - 1);
-    std::size_t i = 0;
-    while (i < content.size()) {
-        auto open = content.find('"', i);
-        if (open == std::string::npos) {
-            break;
+    std::size_t i = arrayStart + 1;
+    while (true) {
+        const auto closeBracket = json.find(']', i);
+        const auto openQuote = json.find('"', i);
+        if (openQuote == std::string::npos || (closeBracket != std::string::npos && closeBracket < openQuote)) {
+            break;  // the real end of the array: no entry starts before it
         }
-        const auto close = findClosingQuote(content, open);
+        const auto close = findClosingQuote(json, openQuote);
         if (!close) {
             break;
         }
-        result.push_back(jsonUnescape(content.substr(open + 1, *close - open - 1)));
+        result.push_back(jsonUnescape(json.substr(openQuote + 1, *close - openQuote - 1)));
         i = *close + 1;
     }
     return result;

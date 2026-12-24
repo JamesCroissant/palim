@@ -414,6 +414,43 @@ TEST_F(CommitMetadataTest, MalformedUnicodeEscapeIsLeftLiteral) {
     EXPECT_EQ(m->dirtyFiles, (std::vector<std::string>{"weird\\u00"}));
 }
 
+// A dirty file whose real name contains a literal "]" is an entirely
+// ordinary, valid Unix filename (e.g. "notes[draft].txt") -- jsonEscape()
+// has no reason to escape it, since "]" isn't a JSON-reserved character.
+// extractStringArray() used to find the array's own closing "]" with a
+// naive search, which found this embedded one first instead of the real
+// end of the array, truncating its scan to a slice that didn't even
+// contain a complete quoted string and silently returning no entries at
+// all. A second, bracket-free entry confirms parsing resumed correctly
+// afterward instead of losing its place the way
+// DirtyFileEndingInLiteralBackslashDoesNotCorruptParsing already checks
+// for a trailing backslash.
+TEST_F(CommitMetadataTest, DirtyFileWithEmbeddedBracketDoesNotTruncateTheArray) {
+    writeMetadata(R"({
+  "timestamp": "2026-09-16T00:52:13",
+  "change_score": 0,
+  "sharpness_score": 0,
+  "camera": {
+    "width": 640, "height": 480, "exposure_auto": null, "exposure_absolute": null,
+    "gain": null, "white_balance_auto": null, "white_balance_temperature": null
+  },
+  "git": {
+    "available": true,
+    "commit": "a91e32f1234567890",
+    "dirty_files": [
+      "notes[draft].txt",
+      "a]weird.txt",
+      "normal.txt"
+    ]
+  }
+})");
+
+    auto m = palim::readCommitMetadata(dir);
+    ASSERT_TRUE(m.has_value());
+    EXPECT_EQ(m->dirtyFiles,
+              (std::vector<std::string>{"notes[draft].txt", "a]weird.txt", "normal.txt"}));
+}
+
 TEST_F(CommitMetadataTest, MissingFileReturnsNullopt) {
     // dir exists but metadata.json was never written.
     EXPECT_FALSE(palim::readCommitMetadata(dir).has_value());
