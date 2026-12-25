@@ -4,8 +4,11 @@
 
 namespace palim {
 
-ChangeDetector::ChangeDetector(int pixelDiffThreshold, int blurKernelSize)
-    : pixelDiffThreshold_(pixelDiffThreshold), blurKernelSize_(blurKernelSize) {}
+ChangeDetector::ChangeDetector(int pixelDiffThreshold, int blurKernelSize,
+                                std::optional<cv::Rect> ignoreRegion)
+    : pixelDiffThreshold_(pixelDiffThreshold),
+      blurKernelSize_(blurKernelSize),
+      ignoreRegion_(ignoreRegion) {}
 
 cv::Mat ChangeDetector::preprocess(const cv::Mat& frame, int blurKernelSize) {
     cv::Mat gray;
@@ -25,6 +28,17 @@ cv::Mat ChangeDetector::changedMask(const cv::Mat& prevFrame, const cv::Mat& cur
 
     cv::Mat mask;
     cv::threshold(diff, mask, pixelDiffThreshold_, 255, cv::THRESH_BINARY);
+
+    // Zeroed out, not cropped away: changedPixels/totalPixels below both
+    // still divide by the whole frame's area, so an ignored region just
+    // can never itself cross the threshold -- it doesn't also shrink
+    // what "100% changed" means for the rest of the frame.
+    if (ignoreRegion_) {
+        const cv::Rect clipped = *ignoreRegion_ & cv::Rect(0, 0, mask.cols, mask.rows);
+        if (clipped.area() > 0) {
+            mask(clipped).setTo(0);
+        }
+    }
     return mask;
 }
 

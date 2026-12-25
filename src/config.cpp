@@ -63,6 +63,30 @@ int parsePositiveOddInt(const std::string& flag, const std::string& value) {
     return parsed;
 }
 
+// Parses --ignore-region's "x,y,w,h" value: exactly 4 comma-separated
+// integers, x/y non-negative (a rectangle can't start off-frame in a
+// way that means anything -- ChangeDetector clips against the actual
+// frame at comparison time anyway, so there's nothing for a negative
+// origin to express that 0 doesn't already), w/h strictly positive (a
+// zero-or-negative-area rectangle excludes nothing, so it's nonsense to
+// ask for one rather than just omitting the flag).
+cv::Rect parseRect(const std::string& flag, const std::string& value) {
+    std::vector<std::string> parts;
+    std::stringstream ss(value);
+    std::string part;
+    while (std::getline(ss, part, ',')) {
+        parts.push_back(part);
+    }
+    if (parts.size() != 4) {
+        throw std::invalid_argument(flag + " expects x,y,w,h, got '" + value + "'");
+    }
+    const int x = parseIntAtLeast(flag, parts[0], 0);
+    const int y = parseIntAtLeast(flag, parts[1], 0);
+    const int w = parseIntAtLeast(flag, parts[2], 1);
+    const int h = parseIntAtLeast(flag, parts[3], 1);
+    return cv::Rect(x, y, w, h);
+}
+
 double parseDouble(const std::string& flag, const std::string& value) {
     try {
         std::size_t consumed = 0;
@@ -279,6 +303,8 @@ Config parseArgs(const std::vector<std::string>& args, const char* homeDir) {
             config.pixelDiffThreshold = parseIntInRange(arg, nextValue(arg, effectiveArgs, i), 0, 254);
         } else if (arg == "--blur-kernel-size") {
             config.blurKernelSize = parsePositiveOddInt(arg, nextValue(arg, effectiveArgs, i));
+        } else if (arg == "--ignore-region") {
+            config.ignoreRegion = parseRect(arg, nextValue(arg, effectiveArgs, i));
         } else if (arg == "--max-consecutive-grab-failures") {
             config.maxConsecutiveGrabFailures = parseIntAtLeast(arg, nextValue(arg, effectiveArgs, i), 1);
         } else if (arg == "--dry-run") {

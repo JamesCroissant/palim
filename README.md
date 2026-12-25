@@ -268,6 +268,7 @@ All of that is configurable via flags instead of recompiling:
 | `--max-commits` | cap on how many `commits/NNN/` directories ever exist at once -- past it, the oldest are deleted after each new write | unlimited |
 | `--pixel-diff-threshold` | minimum per-pixel intensity difference (after blurring) to count as "changed" -- not `--threshold` above, which is the *fraction* of pixels that then has to cross before the desk counts as "changing" | `25` |
 | `--blur-kernel-size` | Gaussian blur kernel size applied before that pixel comparison, to filter sensor noise and small lighting flicker | `21` |
+| `--ignore-region` | `x,y,w,h` rectangle (frame pixel coordinates) excluded from both the changed-% count and the bounding box -- for a part of the frame that changes on its own (a second monitor, a blinking status LED, a wall clock) and would otherwise read as permanent "changing" noise no amount of `--pixel-diff-threshold`/`--blur-kernel-size` retuning can filter out, since both already apply uniformly across the whole frame | unset (nothing excluded) |
 | `--max-consecutive-grab-failures` | how many consecutive failed camera grabs the capture thread tolerates before giving up and treating the camera as disconnected | `30` |
 | `--dry-run` | run the full pipeline (camera, detection, live preview, console output) but never touch disk -- no `--output-dir` created, no `commits/NNN` written. For tuning `--threshold`/`--pixel-diff-threshold`/`--blur-kernel-size` against a real camera and room before committing to a real run | off |
 | `--check` | confirm `--device`/`--width`/`--height` actually open a working camera, then exit -- never opens the preview window or starts the capture/detection/storage threads, so (unlike `--dry-run` above) it needs no `DISPLAY`/`WAYLAND_DISPLAY` at all. For a systemd `ExecStartPre` health check, or just confirming a camera/device-path change works from a plain SSH session with no X forwarding | off |
@@ -295,6 +296,15 @@ nothing as a threshold, 255 or above could never be exceeded by an
 instead of failing loudly, and an even or non-positive blur kernel size
 would otherwise crash with an uncaught OpenCV assertion the first time
 a frame is processed instead of being rejected up front).
+`--ignore-region` must be exactly 4 comma-separated integers (`x,y,w,h`),
+`x`/`y` >= 0 and `w`/`h` >= 1 -- a negative origin or a zero-or-negative
+area excludes nothing meaningful, so it's rejected rather than silently
+accepted as a no-op. Not checked against the actual capture
+resolution at parse time (the real frame size isn't known yet, and a
+camera can report a different resolution than requested anyway) --
+a region that ends up partially or entirely outside the real frame is
+simply clipped to whatever overlaps it, down to excluding nothing at
+all, rather than being rejected.
 
 `--config` lets a preferred set of the flags above live in a file
 instead of being retyped on every run:
@@ -430,6 +440,7 @@ Sections referenced below are from the original project spec; see
 - [x] `--device`, `--output-dir`, and `--config`'s own `PATH` all expand a leading `~` to `$HOME`, the same courtesy a real shell already gives a value typed on the command line but never extends to a `--config` file's own value or a shell-less launch context (Phase 54)
 - [x] `palim-timeline` prints a one-line summary (commit count, and the end-to-end span from the first commit to the last) right after its header, instead of making the commit count and overall duration something you have to work out by scrolling and reading timestamps by hand (Phase 55)
 - [x] A dirty file name containing a literal `]` (an ordinary, valid filename character) no longer truncates `palim-timeline`'s whole `dirty_files` list down to nothing (Phase 57)
+- [x] `--ignore-region x,y,w,h` excludes a rectangle of the frame (a second monitor, a blinking status LED, a wall clock) from both the changed-% count and the bounding box, for a part of the frame that changes on its own and no amount of `--pixel-diff-threshold`/`--blur-kernel-size` retuning can filter out (Phase 58)
 - [ ] Physical-side "what" changed (object recognition, beyond the bounding box above)
 - [ ] "Possible cause" debugging suggestions
 

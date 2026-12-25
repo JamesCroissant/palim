@@ -26,7 +26,19 @@ public:
     // pixelDiffThreshold: minimum per-pixel intensity difference (0-255)
     // to count as "changed", after blurring. Filters out sensor noise
     // and small lighting flicker.
-    explicit ChangeDetector(int pixelDiffThreshold = 25, int blurKernelSize = 21);
+    //
+    // ignoreRegion, when set, excludes that rectangle (in the same
+    // coordinate space as the frames passed to compare()/
+    // compareWithRegion(), clipped to the frame's own bounds -- nothing
+    // throws if it's partially or entirely outside them) from both the
+    // changed-% count and the bounding box: a second monitor, a
+    // blinking status LED, or a wall clock in frame would otherwise
+    // read as constant "changing" noise no --pixel-diff-threshold/
+    // --blur-kernel-size retuning can filter out, since both already
+    // operate on the whole frame uniformly and have no notion of
+    // "this part doesn't matter."
+    explicit ChangeDetector(int pixelDiffThreshold = 25, int blurKernelSize = 21,
+                             std::optional<cv::Rect> ignoreRegion = std::nullopt);
 
     // Returns percentage (0.0-100.0) of pixels that differ between the
     // two frames. Frames must be the same size. Defined in terms of
@@ -47,6 +59,7 @@ private:
 
     int pixelDiffThreshold_;
     int blurKernelSize_;
+    std::optional<cv::Rect> ignoreRegion_;
 };
 
 }  // namespace palim

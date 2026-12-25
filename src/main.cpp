@@ -65,6 +65,7 @@ void printUsage(std::ostream& out) {
            "[--threshold PERCENT] [--stable-ms MS] [--output-dir DIR] "
            "[--frame-history-capacity FRAMES] [--max-commits COUNT] "
            "[--pixel-diff-threshold 0-254] [--blur-kernel-size ODD_PX] "
+           "[--ignore-region X,Y,W,H] "
            "[--max-consecutive-grab-failures COUNT] [--dry-run] [--check] [--config PATH] "
            "[--version] [--help]\n";
 }
@@ -223,7 +224,7 @@ int main(int argc, char** argv) {
     // --- Processing thread: everything stateful about "has the desk
     // changed" lives here, and only here.
     std::thread processingThread([&] {
-        palim::ChangeDetector detector(config.pixelDiffThreshold, config.blurKernelSize);
+        palim::ChangeDetector detector(config.pixelDiffThreshold, config.blurKernelSize, config.ignoreRegion);
         palim::StateMachine stateMachine(config.changeThresholdPercent, config.stableDuration);
         palim::FrameHistory frameHistory(static_cast<std::size_t>(config.frameHistoryCapacity));
         std::optional<cv::Mat> prevFrame;

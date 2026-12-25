@@ -186,6 +186,54 @@ TEST(ParseArgs, NonPositiveOrEvenBlurKernelSizeThrows) {
     EXPECT_THROW(palim::parseArgs({"--blur-kernel-size", "10"}), std::invalid_argument);
 }
 
+TEST(ParseArgs, IgnoreRegionDefaultsToNullopt) {
+    const auto config = palim::parseArgs({});
+    EXPECT_FALSE(config.ignoreRegion.has_value());
+}
+
+TEST(ParseArgs, OverridesIgnoreRegion) {
+    const auto config = palim::parseArgs({"--ignore-region", "10,20,300,150"});
+    ASSERT_TRUE(config.ignoreRegion.has_value());
+    EXPECT_EQ(*config.ignoreRegion, cv::Rect(10, 20, 300, 150));
+}
+
+TEST(ParseArgs, IgnoreRegionAcceptsZeroOrigin) {
+    const auto config = palim::parseArgs({"--ignore-region", "0,0,50,50"});
+    ASSERT_TRUE(config.ignoreRegion.has_value());
+    EXPECT_EQ(*config.ignoreRegion, cv::Rect(0, 0, 50, 50));
+}
+
+TEST(ParseArgs, IgnoreRegionWithWrongFieldCountThrows) {
+    EXPECT_THROW(palim::parseArgs({"--ignore-region", "10,20,300"}), std::invalid_argument);
+    EXPECT_THROW(palim::parseArgs({"--ignore-region", "10,20,300,150,5"}), std::invalid_argument);
+    EXPECT_THROW(palim::parseArgs({"--ignore-region", ""}), std::invalid_argument);
+}
+
+TEST(ParseArgs, IgnoreRegionWithNonIntegerFieldThrows) {
+    EXPECT_THROW(palim::parseArgs({"--ignore-region", "x,20,300,150"}), std::invalid_argument);
+    EXPECT_THROW(palim::parseArgs({"--ignore-region", "10,20,300,15.5"}), std::invalid_argument);
+}
+
+TEST(ParseArgs, IgnoreRegionWithNegativeOriginThrows) {
+    EXPECT_THROW(palim::parseArgs({"--ignore-region", "-1,20,300,150"}), std::invalid_argument);
+    EXPECT_THROW(palim::parseArgs({"--ignore-region", "10,-1,300,150"}), std::invalid_argument);
+}
+
+TEST(ParseArgs, IgnoreRegionWithNonPositiveWidthOrHeightThrows) {
+    EXPECT_THROW(palim::parseArgs({"--ignore-region", "10,20,0,150"}), std::invalid_argument);
+    EXPECT_THROW(palim::parseArgs({"--ignore-region", "10,20,300,0"}), std::invalid_argument);
+    EXPECT_THROW(palim::parseArgs({"--ignore-region", "10,20,-5,150"}), std::invalid_argument);
+}
+
+// Same override rule every other flag already documents: a value on
+// the real command line always wins over --config's own setting.
+TEST(ParseArgs, CommandLineIgnoreRegionOverridesConfigFile) {
+    TempConfigFile file("--ignore-region 0,0,10,10\n");
+    const auto config = palim::parseArgs({"--config", file.path(), "--ignore-region", "50,60,70,80"});
+    ASSERT_TRUE(config.ignoreRegion.has_value());
+    EXPECT_EQ(*config.ignoreRegion, cv::Rect(50, 60, 70, 80));
+}
+
 // Same gap NonPositiveFrameHistoryCapacityThrows/NegativeMaxCommitsThrows
 // above already cover for their own flags -- this was the one remaining
 // hardcoded capture-thread constant main.cpp never exposed.

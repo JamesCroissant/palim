@@ -1,8 +1,11 @@
 #pragma once
 
 #include <chrono>
+#include <optional>
 #include <string>
 #include <vector>
+
+#include <opencv2/core.hpp>
 
 namespace palim {
 
@@ -54,6 +57,20 @@ struct Config {
     // recompiling.
     int pixelDiffThreshold = 25;
     int blurKernelSize = 21;
+    // ChangeDetector's own third constructor argument -- a rectangle
+    // (in frame pixel coordinates) to exclude from both the changed-%
+    // count and the bounding box, for a part of the frame that changes
+    // on its own and would otherwise read as permanent "changing" noise
+    // no amount of retuning pixelDiffThreshold/blurKernelSize can filter
+    // out, since both already apply uniformly across the whole frame: a
+    // second monitor, a blinking status LED, a wall clock. nullopt (the
+    // default) excludes nothing, matching this project's behavior
+    // before this existed. Not bounds-checked against width/height at
+    // parse time -- the real frame size isn't known yet at that point
+    // (a camera can report a different resolution than requested), and
+    // ChangeDetector itself already clips it to whatever frame it's
+    // actually given.
+    std::optional<cv::Rect> ignoreRegion;
     // How many consecutive failed grabs the capture thread tolerates
     // (each retried after a short delay) before giving up and treating
     // the camera as actually disconnected, rather than a transient
@@ -101,17 +118,18 @@ struct Config {
 // Config::maxCommits already defaults to, not a value this parser
 // should refuse the one explicit way to request), --stable-ms < 0,
 // --threshold non-finite or negative, --pixel-diff-threshold outside
-// 0-254, --blur-kernel-size not a positive odd integer -- see
-// config.cpp's parseIntAtLeast/parseNonNegativeFiniteDouble/
-// parseIntInRange/parsePositiveOddInt), or a --config path that can't
-// be opened.
+// 0-254, --blur-kernel-size not a positive odd integer, --ignore-region
+// not exactly 4 comma-separated integers or with a non-positive width/
+// height -- see config.cpp's parseIntAtLeast/
+// parseNonNegativeFiniteDouble/parseIntInRange/parsePositiveOddInt/
+// parseRect), or a --config path that can't be opened.
 //
 // Supported flags: --device <path>, --width <px>, --height <px>,
 // --threshold <percent>, --stable-ms <ms>, --output-dir <path>,
 // --frame-history-capacity <frames>, --max-commits <count>,
 // --pixel-diff-threshold <0-254>, --blur-kernel-size <odd px>,
-// --max-consecutive-grab-failures <count>, --dry-run, --check,
-// --config <path>, --version/-v, --help/-h.
+// --ignore-region <x,y,w,h>, --max-consecutive-grab-failures <count>,
+// --dry-run, --check, --config <path>, --version/-v, --help/-h.
 //
 // --config PATH reads that file (one flag, and its value if any, per
 // non-blank/non-comment line -- see config.cpp's readConfigFileArgs)

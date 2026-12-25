@@ -2849,3 +2849,80 @@ test fail, reporting an empty list instead of the three expected
 entries; restored the fix and reconfirmed the full `ctest` suite (200
 tests, up from 199) green, clean under
 `-Wall -Wextra -Wshadow -Wpedantic -Werror`.
+
+## Phase 58: `--ignore-region` excludes a part of the frame no retuning could filter out
+
+`ChangeDetector` already has two knobs for telling real motion apart
+from noise (`--pixel-diff-threshold`, the minimum per-pixel intensity
+difference to count; `--blur-kernel-size`, the Gaussian blur that
+filters sensor noise before that comparison) -- but both apply
+uniformly across the whole frame. Neither one has any notion of "this
+part of the frame doesn't matter." A desk-watching setup that happens
+to have a second monitor, a blinking status LED, or a wall clock
+anywhere in frame has no way to stop that part from reading as
+permanent "changing" noise: raising `--pixel-diff-threshold` high
+enough to ignore a monitor's own brightness swings would just as
+readily swallow real desk changes elsewhere in the same frame, since
+the threshold can't tell *where* a given difference came from. This is
+a well-established feature in comparable motion-detection software
+(security-camera NVR software's "privacy masks"/"exclusion zones," for
+instance) for exactly this reason -- the frame as a whole is rarely
+*entirely* relevant to what the tool is meant to be watching for.
+
+Added `ChangeDetector`'s own third constructor argument,
+`std::optional<cv::Rect> ignoreRegion` (default `std::nullopt`,
+excluding nothing -- this project's behavior before this existed), and
+the matching `Config::ignoreRegion` plus `--ignore-region x,y,w,h` CLI
+flag (`config.cpp`'s new `parseRect`, mirroring `parseIntAtLeast`'s own
+style: `x`/`y` must be `>= 0`, `w`/`h` must be `>= 1`, and anything
+other than exactly 4 comma-separated integers is rejected). Applied in
+`ChangeDetector::changedMask()`, right after the existing
+`cv::threshold` call: the ignored rectangle, clipped to the mask's own
+bounds with `cv::Rect`'s `&` operator (so a region that partially or
+entirely falls outside the real frame -- a camera that ends up
+reporting a different resolution than requested, or just a typo --
+is clipped down to whatever actually overlaps rather than throwing or
+being rejected outright), is zeroed out of the binary change mask
+before `compareWithRegion()` counts pixels or computes a bounding box.
+Deliberately a mask operation on `mask` itself, not a crop of the
+frames being compared or a separate pre-filter: `changedPixels`/
+`totalPixels` in `compareWithRegion()` still divide by the *whole*
+frame's area, so excluding a region only ever removes its own
+contribution to "how much changed" -- it doesn't also shrink what
+"100% changed" means for the rest of the frame, the same reasoning
+Phase 8's bounding box already applies to an all-zero mask (no pixel
+crossed the threshold means no meaningful box, not a zero-area one).
+
+Not validated against the actual capture resolution at parse time: the
+real frame size isn't known yet at that point (`--width`/`--height`
+are requests, and a camera is free to actually deliver something else
+entirely), so `ChangeDetector` itself -- which does know the real frame
+size, on every call -- is where the clipping already has to happen
+regardless of whatever `--width`/`--height` were asked for.
+
+Added four new `TEST`s to `tests/test_change_detector.cpp`:
+a change entirely inside `ignoreRegion` reads as no change at all
+(`changedPercent` `0.0`, no `changedRegion`); a change entirely outside
+it reads identically with or without the flag; a change straddling the
+boundary is still partially detected for the part outside it, not
+suppressed or left untouched wholesale; and a region whose stated
+`w`/`h` run well past the frame's own right/bottom edges doesn't throw
+and still excludes whatever of it actually overlaps. Added eight new
+`TEST`s to `tests/test_config.cpp` covering `parseRect`'s own
+validation (wrong field count, a non-integer field, a negative
+origin, a non-positive width/height) and the existing override rule
+(a command-line `--ignore-region` beats a `--config` file's own
+value, same as every other flag already guarantees).
+
+**Verified**: confirmed load-bearing on both sides -- temporarily
+removed the masking `if` block from `ChangeDetector::changedMask()` and
+got exactly the three tests that depend on masking actually happening
+fail (the "change outside ignoreRegion is unaffected" test correctly
+still passed, since it never depended on masking in the first place);
+restored and separately reverted `parseRect`'s two `parseIntAtLeast`
+calls down to plain `parseInt` and got exactly the negative-origin and
+non-positive-width/height tests fail, with the field-count and
+non-integer tests (which `parseInt`/the field-count check alone already
+catch) correctly still passing; restored both fixes and reconfirmed the
+full `ctest` suite (212 tests, up from 200) green, clean under
+`-Wall -Wextra -Wshadow -Wpedantic -Werror`.
