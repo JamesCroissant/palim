@@ -26,10 +26,15 @@ struct CommitEvent {
     cv::Mat before;
     cv::Mat after;
     double changeScore;  // the changed-% reading that triggered CHANGING
-    // Bounding box of where that same changed-% reading was concentrated,
-    // in the coordinate space of the frame that produced it. nullopt
-    // under the same condition ChangeDetector::compareWithRegion()
-    // reports it: no pixel crossed the detector's threshold.
+    // The union of every changed-region reading seen across the whole
+    // Changing episode (the triggering tick, every further above-
+    // threshold tick while still Changing, and any above-threshold tick
+    // that resumes Changing after a false alarm in WaitForStable) --
+    // not just the single triggering tick's own, possibly-partial
+    // region. nullopt only when not one of those ticks ever reported a
+    // region at all, the same condition ChangeDetector::compareWithRegion()
+    // reports it for any one of them: no pixel crossed the detector's
+    // threshold.
     std::optional<cv::Rect> changedRegion;
     std::chrono::steady_clock::time_point stableWindowStart;
     std::chrono::steady_clock::time_point stableWindowEnd;
@@ -63,11 +68,14 @@ private:
     // Captured once, at the same Stable -> Changing transition that sets
     // beforeFrame_ above -- not updated again if motion resumes mid-
     // WaitForStable and sends state_ back to Changing (see update()'s own
-    // comment), for the same reason beforeFrame_ isn't: both describe the
-    // change that originally triggered this commit cycle, not whichever
-    // tick happens to finally confirm stability.
+    // comment): a single number has no sensible way to "accumulate," so
+    // it stays the original trigger's own reading, not whichever tick
+    // happens to finally confirm stability.
     double triggerChangeScore_ = 0.0;
-    std::optional<cv::Rect> triggerChangedRegion_;
+    // Unlike triggerChangeScore_ above, a region *can* sensibly
+    // accumulate -- see update()'s own comment for exactly which ticks
+    // contribute to it and why.
+    std::optional<cv::Rect> accumulatedChangedRegion_;
     std::chrono::steady_clock::time_point stableSince_;
 };
 

@@ -95,11 +95,17 @@ TEST_F(StateMachineTest, CommitEventReflectsTheRegionFromTheTriggeringTick) {
 }
 
 // Motion resuming mid-WaitForStable sends state_ back to Changing (see
-// MotionResumingMidWaitResetsTheClock) without re-triggering from Stable --
-// the eventual commit must still carry the *original* trigger's
-// changeScore/changedRegion, not the resumption's, the same way
-// beforeFrame_ already isn't overwritten by a resumption either.
-TEST_F(StateMachineTest, ResumedMotionDoesNotOverwriteTheOriginalTrigger) {
+// MotionResumingMidWaitResetsTheClock) without re-triggering from Stable.
+// changeScore has no sensible way to combine two readings into one, so
+// the eventual commit must still carry the *original* trigger's own
+// value, not the resumption's -- but changedRegion does have a sensible
+// way to combine them (their union), and the resumption's own above-
+// threshold reading is just as much a part of this one, continuous
+// change episode as the original trigger's, so it's expected to
+// contribute too, not be discarded the way the stable ticks around it
+// are (see CommitEventRegionIsTheUnionOfEveryChangingTicksRegion below
+// for the same accumulation without a resumption in the mix).
+TEST_F(StateMachineTest, ResumedMotionExtendsTheRegionButNotTheOriginalChangeScore) {
     const cv::Rect firstRegion(1, 2, 3, 4);
     const cv::Rect resumeRegion(50, 60, 70, 80);
     tick(0.0, 10ms);
@@ -112,7 +118,51 @@ TEST_F(StateMachineTest, ResumedMotionDoesNotOverwriteTheOriginalTrigger) {
     ASSERT_TRUE(result.has_value());
     EXPECT_DOUBLE_EQ(result->changeScore, 20.0);
     ASSERT_TRUE(result->changedRegion.has_value());
-    EXPECT_EQ(*result->changedRegion, firstRegion);
+    EXPECT_EQ(*result->changedRegion, firstRegion | resumeRegion);
+}
+
+// A real desk change commonly spans more than one above-threshold tick
+// before anything settles down -- each one only capturing wherever the
+// change happens to be relative to the frame right before it, not the
+// change's full extent. The commit's own region has to be the union of
+// all of them, or it would only ever show wherever the change *started*
+// (or, pre-Phase-14, wherever it happened to be on whichever tick
+// finally confirmed stability -- equally partial, just a different
+// slice).
+TEST_F(StateMachineTest, CommitEventRegionIsTheUnionOfEveryChangingTicksRegion) {
+    const cv::Rect first(0, 0, 10, 10);
+    const cv::Rect second(20, 20, 10, 10);
+    const cv::Rect third(5, 40, 10, 10);
+    tick(0.0, 10ms);
+    tick(20.0, 10ms, first);    // Stable -> Changing; the triggering tick
+    tick(20.0, 10ms, second);   // still Changing -- a second real reading
+    tick(20.0, 10ms, third);    // still Changing -- a third real reading
+    tick(0.0, 10ms);            // Changing -> WaitForStable
+    auto result = tick(0.0, 210ms);
+    ASSERT_TRUE(result.has_value());
+    ASSERT_TRUE(result->changedRegion.has_value());
+    EXPECT_EQ(*result->changedRegion, first | second | third);
+}
+
+// A tick below the threshold can still carry a real, non-null region --
+// ChangeDetector::compareWithRegion() reports one for any nonzero
+// changed-pixel count, independent of changeThresholdPercent_ (see its
+// own comment in change_detector.cpp) -- but a sub-threshold reading is
+// incidental sensor noise, not real signal, the same reasoning Phase 14
+// already established for why the stability-confirming tick's own
+// region was never usable either. One showing up on an otherwise-stable
+// tick in the middle of WaitForStable must not sneak into the
+// accumulated region.
+TEST_F(StateMachineTest, SubThresholdTicksDoNotContributeToTheAccumulatedRegion) {
+    const cv::Rect triggerRegion(0, 0, 10, 10);
+    const cv::Rect noiseRegion(500, 500, 1, 1);
+    tick(0.0, 10ms);
+    tick(20.0, 10ms, triggerRegion);  // Stable -> Changing
+    tick(0.0, 10ms, noiseRegion);     // Changing -> WaitForStable; below threshold, but non-null
+    auto result = tick(0.0, 210ms);
+    ASSERT_TRUE(result.has_value());
+    ASSERT_TRUE(result->changedRegion.has_value());
+    EXPECT_EQ(*result->changedRegion, triggerRegion);
 }
 
 TEST_F(StateMachineTest, ReturnsToStableAfterCommitAndDoesNotDoubleCommit) {

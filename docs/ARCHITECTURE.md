@@ -2926,3 +2926,79 @@ non-integer tests (which `parseInt`/the field-count check alone already
 catch) correctly still passing; restored both fixes and reconfirmed the
 full `ctest` suite (212 tests, up from 200) green, clean under
 `-Wall -Wextra -Wshadow -Wpedantic -Werror`.
+
+## Phase 59: `changed_region` only ever reflected the tick that *started* a change, not the whole episode
+
+Phase 14 already fixed `changeScore`/`changedRegion` reading off the
+wrong tick entirely -- the *final*, stability-confirming one, which by
+definition is at or below the threshold and so carries a meaningless
+score and an incidental-noise region, instead of the tick that actually
+triggered `Stable -> Changing`. That fix captured both once, at the
+triggering tick, and left them untouched for the rest of the episode.
+
+It didn't go far enough for `changedRegion` specifically. A real desk
+change routinely takes several frames to finish happening -- a hand
+sliding a notebook across the desk, say -- and each `Changing` tick's
+`changedRegion` only ever describes that one frame-to-frame diff against
+the tick right before it, not the full extent of what's moved so far.
+Pinning the commit's region to just the triggering tick's own reading
+meant `after_annotated.jpg`'s whole reason for existing -- "show a human
+at a glance where palim thinks the desk changed" (Phase 14's own words,
+still true) -- was answering with wherever the change happened to be
+when it first crossed the threshold, not where it ended up. The same
+gap applied across a `WaitForStable -> Changing` resumption (see
+`MotionResumingMidWaitResetsTheClock`): the resumption's own region was
+discarded exactly like the triggering tick's was preserved, even though
+both describe the same one continuous episode.
+
+Renamed `StateMachine`'s private `triggerChangedRegion_` to
+`accumulatedChangedRegion_` and added a small anonymous-namespace
+`UnionRegion()` helper in `state_machine.cpp` wrapping `cv::Rect`'s own
+`operator|` (which already computes the minimal bounding rectangle
+containing both operands, including the empty-rect case) for a pair of
+`std::optional<cv::Rect>`. The `Stable -> Changing` transition still
+initializes it from the triggering tick's region exactly as before; a
+new `else` branch on the `Changing` case's `if (!changing)` now unions
+in every subsequent above-threshold tick's region while the episode
+continues; and the `WaitForStable -> Changing` resumption branch unions
+in that tick's region too, rather than only flipping `state_` back.
+`triggerChangeScore_` (and `beforeFrame_`) are deliberately untouched --
+a single percentage has no sensible way to "accumulate" the way a
+bounding box does, so Phase 14's "triggering tick only" reasoning for
+`changeScore` still stands; this phase is scoped to `changedRegion`
+alone.
+
+A tick's `changedRegion` can be non-null even when it's *not* above
+threshold -- `ChangeDetector::compareWithRegion()` reports one for any
+nonzero changed-pixel count, independent of `changeThresholdPercent_`
+(see its own comment in `change_detector.cpp`) -- so `UnionRegion()` is
+only ever called from a branch that already knows `changing` is true;
+a sub-threshold tick's region, wherever it shows up (including the
+final, stability-confirming tick itself), still never contributes,
+the same incidental-noise reasoning Phase 14 already established.
+
+Renamed `ResumedMotionDoesNotOverwriteTheOriginalTrigger` to
+`ResumedMotionExtendsTheRegionButNotTheOriginalChangeScore` and updated
+its expectation from the bare triggering region to the union of the
+triggering and resumption regions (its `changeScore` assertion is
+unchanged). Added `CommitEventRegionIsTheUnionOfEveryChangingTicksRegion`
+(three consecutive real `Changing` ticks, each with a distinct region,
+confirming the commit's region is their union) and
+`SubThresholdTicksDoNotContributeToTheAccumulatedRegion` (a non-null
+region on the tick that drops below threshold and starts
+`WaitForStable`, confirming it's excluded). The existing
+`CommitEventReflectsTheRegionFromTheTriggeringTick` needed no change --
+it only ever exercises a single `Changing` tick, so the union of one
+region is still just that region.
+
+**Verified**: clean `ctest` suite (214, up from 212) passed before and
+after, clean under `-Wall -Wextra -Wshadow -Wpedantic -Werror`. Removed
+both `UnionRegion()` call sites (collapsing the `Changing`/`WaitForStable`
+branches back to flipping `state_` alone, and deleting the
+now-unused helper) and got exactly the two new accumulation tests fail,
+each showing the stale triggering-tick-only region instead of the
+expected union -- the other ten `StateMachineTest` cases, including
+`SubThresholdTicksDoNotContributeToTheAccumulatedRegion`, correctly kept
+passing since none of them exercise more than one real `Changing` tick.
+Restored both call sites and the helper, rebuilt, and reconfirmed the
+full suite green again.

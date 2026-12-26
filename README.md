@@ -105,10 +105,11 @@ the whole commit. The `git` block reflects whatever repo `palim` is run
 from (`git` subprocess calls in the current working directory) —
 `available: false` if it's not run inside a Git repo, or `git` isn't
 installed. `changed_region` is a bounding box around the pixels that
-actually changed (`null` when nothing crossed the detection
-threshold, or absent entirely in commits made before this field
-existed) — when present, `after_annotated.jpg` shows that box drawn on
-the "after" frame.
+actually changed, covering every frame across the whole change (not
+just whichever one happened to trigger detection) (`null` when nothing
+crossed the detection threshold, or absent entirely in commits made
+before this field existed) — when present, `after_annotated.jpg` shows
+that box drawn on the "after" frame.
 
 ## Building
 
@@ -441,6 +442,7 @@ Sections referenced below are from the original project spec; see
 - [x] `palim-timeline` prints a one-line summary (commit count, and the end-to-end span from the first commit to the last) right after its header, instead of making the commit count and overall duration something you have to work out by scrolling and reading timestamps by hand (Phase 55)
 - [x] A dirty file name containing a literal `]` (an ordinary, valid filename character) no longer truncates `palim-timeline`'s whole `dirty_files` list down to nothing (Phase 57)
 - [x] `--ignore-region x,y,w,h` excludes a rectangle of the frame (a second monitor, a blinking status LED, a wall clock) from both the changed-% count and the bounding box, for a part of the frame that changes on its own and no amount of `--pixel-diff-threshold`/`--blur-kernel-size` retuning can filter out (Phase 58)
+- [x] `changed_region` covers the whole change, not just wherever it happened to be on the single frame that first crossed the threshold -- a change spanning several frames before settling down now gets the union of every one of those frames' own regions (Phase 59)
 - [ ] Physical-side "what" changed (object recognition, beyond the bounding box above)
 - [ ] "Possible cause" debugging suggestions
 
