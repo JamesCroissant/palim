@@ -3002,3 +3002,77 @@ expected union -- the other ten `StateMachineTest` cases, including
 passing since none of them exercise more than one real `Changing` tick.
 Restored both call sites and the helper, rebuilt, and reconfirmed the
 full suite green again.
+
+## Phase 60: `--ignore-region` could only ever name one exclusion zone
+
+Phase 58 gave `ChangeDetector` a way to exclude a rectangle of the
+frame from detection entirely -- a second monitor, a blinking status
+LED, a wall clock -- but only one. `Config::ignoreRegion` was a single
+`std::optional<cv::Rect>`, and the matching `--ignore-region` flag
+simply overwrote whatever value a previous occurrence (or a `--config`
+file) had set, the same "last one wins" rule every other flag in this
+project already follows. That's the right rule for a flag with exactly
+one sensible value at a time (`--threshold`, `--output-dir`), but
+`--ignore-region` isn't one of those: a real desk shot can easily have
+more than one of these distractions in frame at once -- a monitor in
+one corner *and* a wall clock in another -- and there was no way to
+exclude both, only whichever one was typed last. Comparable
+motion-detection software doesn't have this limit either: security-
+camera NVR software's own "privacy masks"/"exclusion zones" (the same
+prior art Phase 58 already pointed to) are routinely plural, not
+singular, for exactly this reason.
+
+Changed `Config::ignoreRegion` to `Config::ignoreRegions`, a
+`std::vector<cv::Rect>` (default empty, excluding nothing -- the same
+behavior an unset `--ignore-region` already had), and
+`ChangeDetector`'s own third constructor argument from
+`std::optional<cv::Rect>` to `std::vector<cv::Rect> ignoreRegions`
+(default `{}`). `ChangeDetector::changedMask()`'s masking step is now a
+loop over that list instead of a single `if`: each region is clipped to
+the mask's own bounds independently, with `cv::Rect`'s `&` operator
+exactly as before, so one region landing partially or entirely outside
+the frame doesn't affect whether another, fully in-bounds region still
+gets masked.
+
+`config.cpp`'s `--ignore-region` branch changed from an assignment to a
+`push_back`, making it the one flag in this project that's genuinely
+repeatable rather than "last one wins" -- and, since `parseArgs`
+already splices a `--config` file's tokens in ahead of the real command
+line's (see `config.hpp`'s own comment), that same accumulation applies
+across the two: a `--config` file's own region(s) and the real command
+line's `--ignore-region`(s) are now both kept, not one replacing the
+other. No other flag in this project works this way, so this is
+deliberately the one documented exception to the "command line
+overrides the file" rule stated for every other flag.
+
+Updated `tests/test_change_detector.cpp`'s existing `ignoreRegion`
+tests to pass a one-element list instead of a bare `cv::Rect`, and
+added `TwoRegionsAreBothExcludedAtOnce` (two separate changed areas,
+each inside its own, independently-clipped ignore region, confirming
+both are excluded at once rather than just the first). Renamed
+`tests/test_config.cpp`'s `IgnoreRegionDefaultsToNullopt`/
+`OverridesIgnoreRegion` to `IgnoreRegionDefaultsToEmpty`/
+`SetsIgnoreRegion` to match the new type, and added
+`RepeatedIgnoreRegionFlagsAllAccumulate` (two `--ignore-region` flags on
+one command line, confirming both land in `ignoreRegions` in order) and
+rewrote `CommandLineIgnoreRegionOverridesConfigFile` as
+`IgnoreRegionAccumulatesAcrossConfigFileAndCommandLine` (a `--config`
+file's region plus a real command-line region, confirming both are kept
+rather than the second replacing the first).
+
+**Verified**: confirmed load-bearing on both sides -- temporarily
+collapsed `changedMask()`'s loop down to only ever masking
+`ignoreRegions_[0]` and got exactly `TwoRegionsAreBothExcludedAtOnce`
+fail (the single-region tests, which never exercise a second region,
+correctly still passed); restored, then separately reverted
+`config.cpp`'s `push_back` back to a plain assignment and got exactly
+`RepeatedIgnoreRegionFlagsAllAccumulate` and
+`IgnoreRegionAccumulatesAcrossConfigFileAndCommandLine` fail, each
+showing only the last region instead of every one of them; restored
+both fixes and reconfirmed the full `ctest` suite (216 tests, up from
+214) green, clean under `-Wall -Wextra -Wshadow -Wpedantic -Werror`.
+Also ran the real `palim` binary directly with two `--ignore-region`
+flags against a nonexistent device: both parsed without error, and
+execution reached the same "Failed to open camera" `--check` already
+reports for a bad device path, confirming the repeated flag doesn't
+trip any parse-time rejection end to end.

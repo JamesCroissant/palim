@@ -93,7 +93,7 @@ TEST(ChangeDetectorIgnoreRegion, ChangeEntirelyInsideIgnoreRegionReadsZero) {
     b(changedArea).setTo(cv::Scalar(250, 250, 250));
 
     palim::ChangeDetector detector(/*pixelDiffThreshold=*/25, /*blurKernelSize=*/21,
-                                    /*ignoreRegion=*/cv::Rect(380, 280, 200, 150));
+                                    /*ignoreRegions=*/{cv::Rect(380, 280, 200, 150)});
     const auto result = detector.compareWithRegion(a, b);
     EXPECT_DOUBLE_EQ(result.changedPercent, 0.0);
     EXPECT_FALSE(result.changedRegion.has_value());
@@ -107,7 +107,8 @@ TEST(ChangeDetectorIgnoreRegion, ChangeOutsideIgnoreRegionIsUnaffected) {
     const cv::Rect changedArea(400, 300, 150, 100);
     b(changedArea).setTo(cv::Scalar(250, 250, 250));
 
-    palim::ChangeDetector withIgnore(25, 21, cv::Rect(0, 0, 50, 50));  // top-left corner, nowhere near changedArea
+    palim::ChangeDetector withIgnore(25, 21,
+                                      {cv::Rect(0, 0, 50, 50)});  // top-left corner, nowhere near changedArea
     palim::ChangeDetector withoutIgnore(25, 21);
     EXPECT_DOUBLE_EQ(withIgnore.compare(a, b), withoutIgnore.compare(a, b));
 }
@@ -120,7 +121,7 @@ TEST(ChangeDetectorIgnoreRegion, ChangePartiallyOverlappingIgnoreRegionIsPartial
     cv::Mat b = a.clone();
     b(cv::Rect(0, 0, 640, 240)).setTo(cv::Scalar(250, 250, 250));  // top half changed
 
-    palim::ChangeDetector withIgnore(25, 21, cv::Rect(0, 0, 640, 120));  // top quarter ignored
+    palim::ChangeDetector withIgnore(25, 21, {cv::Rect(0, 0, 640, 120)});  // top quarter ignored
     const double changed = withIgnore.compare(a, b);
     // Roughly the other quarter (240-row change minus the 120-row
     // ignored slice, over the whole 480-row frame) should still read as
@@ -141,7 +142,7 @@ TEST(ChangeDetectorIgnoreRegion, RegionExtendingPastFrameBoundsIsClippedNotRejec
 
     // Starts inside the frame but its stated width/height run well past
     // the right/bottom edges.
-    palim::ChangeDetector withIgnore(25, 21, cv::Rect(0, 0, 10000, 240));
+    palim::ChangeDetector withIgnore(25, 21, {cv::Rect(0, 0, 10000, 240)});
     EXPECT_NO_THROW({
         const double changed = withIgnore.compare(a, b);
         // Should read close to 0% -- the whole changed top half is
@@ -152,6 +153,28 @@ TEST(ChangeDetectorIgnoreRegion, RegionExtendingPastFrameBoundsIsClippedNotRejec
         // region's own boundary.
         EXPECT_LT(changed, 1.0);
     });
+}
+
+// The actual point of taking a list rather than a single region: two
+// separate changing distractions (e.g. a monitor in one corner and a
+// wall clock in another) must both be excludable at once, not just
+// whichever one a single --ignore-region could name.
+TEST(ChangeDetectorIgnoreRegion, TwoRegionsAreBothExcludedAtOnce) {
+    cv::Mat a(480, 640, CV_8UC3, cv::Scalar(100, 100, 100));
+    cv::Mat b = a.clone();
+    const cv::Rect topLeft(50, 50, 100, 100);
+    const cv::Rect bottomRight(450, 300, 100, 100);
+    b(topLeft).setTo(cv::Scalar(250, 250, 250));
+    b(bottomRight).setTo(cv::Scalar(250, 250, 250));
+
+    // Each ignore region is padded 20px past its own changed area -- the
+    // same margin ChangeEntirelyInsideIgnoreRegionReadsZero above already
+    // uses to clear GaussianBlur's own edge bleed (kernel size 21, so
+    // ~10px in each direction).
+    palim::ChangeDetector detector(25, 21, {cv::Rect(30, 30, 140, 140), cv::Rect(430, 280, 140, 140)});
+    const auto result = detector.compareWithRegion(a, b);
+    EXPECT_DOUBLE_EQ(result.changedPercent, 0.0);
+    EXPECT_FALSE(result.changedRegion.has_value());
 }
 
 }  // namespace

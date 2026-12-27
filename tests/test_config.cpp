@@ -186,21 +186,33 @@ TEST(ParseArgs, NonPositiveOrEvenBlurKernelSizeThrows) {
     EXPECT_THROW(palim::parseArgs({"--blur-kernel-size", "10"}), std::invalid_argument);
 }
 
-TEST(ParseArgs, IgnoreRegionDefaultsToNullopt) {
+TEST(ParseArgs, IgnoreRegionDefaultsToEmpty) {
     const auto config = palim::parseArgs({});
-    EXPECT_FALSE(config.ignoreRegion.has_value());
+    EXPECT_TRUE(config.ignoreRegions.empty());
 }
 
-TEST(ParseArgs, OverridesIgnoreRegion) {
+TEST(ParseArgs, SetsIgnoreRegion) {
     const auto config = palim::parseArgs({"--ignore-region", "10,20,300,150"});
-    ASSERT_TRUE(config.ignoreRegion.has_value());
-    EXPECT_EQ(*config.ignoreRegion, cv::Rect(10, 20, 300, 150));
+    ASSERT_EQ(config.ignoreRegions.size(), 1u);
+    EXPECT_EQ(config.ignoreRegions[0], cv::Rect(10, 20, 300, 150));
 }
 
 TEST(ParseArgs, IgnoreRegionAcceptsZeroOrigin) {
     const auto config = palim::parseArgs({"--ignore-region", "0,0,50,50"});
-    ASSERT_TRUE(config.ignoreRegion.has_value());
-    EXPECT_EQ(*config.ignoreRegion, cv::Rect(0, 0, 50, 50));
+    ASSERT_EQ(config.ignoreRegions.size(), 1u);
+    EXPECT_EQ(config.ignoreRegions[0], cv::Rect(0, 0, 50, 50));
+}
+
+// The whole point of making this repeatable rather than a single
+// optional value: a real desk shot can have more than one distraction
+// (a monitor in one corner, a wall clock in another) that each need
+// their own exclusion zone at once.
+TEST(ParseArgs, RepeatedIgnoreRegionFlagsAllAccumulate) {
+    const auto config = palim::parseArgs(
+        {"--ignore-region", "10,20,300,150", "--ignore-region", "500,400,50,50"});
+    ASSERT_EQ(config.ignoreRegions.size(), 2u);
+    EXPECT_EQ(config.ignoreRegions[0], cv::Rect(10, 20, 300, 150));
+    EXPECT_EQ(config.ignoreRegions[1], cv::Rect(500, 400, 50, 50));
 }
 
 TEST(ParseArgs, IgnoreRegionWithWrongFieldCountThrows) {
@@ -225,13 +237,16 @@ TEST(ParseArgs, IgnoreRegionWithNonPositiveWidthOrHeightThrows) {
     EXPECT_THROW(palim::parseArgs({"--ignore-region", "10,20,-5,150"}), std::invalid_argument);
 }
 
-// Same override rule every other flag already documents: a value on
-// the real command line always wins over --config's own setting.
-TEST(ParseArgs, CommandLineIgnoreRegionOverridesConfigFile) {
+// Unlike every other flag's "command line overrides the file" rule,
+// --ignore-region accumulates: a --config file's own region(s) and the
+// real command line's are both kept, not one replacing the other --
+// see Config::ignoreRegions's own comment for why.
+TEST(ParseArgs, IgnoreRegionAccumulatesAcrossConfigFileAndCommandLine) {
     TempConfigFile file("--ignore-region 0,0,10,10\n");
     const auto config = palim::parseArgs({"--config", file.path(), "--ignore-region", "50,60,70,80"});
-    ASSERT_TRUE(config.ignoreRegion.has_value());
-    EXPECT_EQ(*config.ignoreRegion, cv::Rect(50, 60, 70, 80));
+    ASSERT_EQ(config.ignoreRegions.size(), 2u);
+    EXPECT_EQ(config.ignoreRegions[0], cv::Rect(0, 0, 10, 10));
+    EXPECT_EQ(config.ignoreRegions[1], cv::Rect(50, 60, 70, 80));
 }
 
 // Same gap NonPositiveFrameHistoryCapacityThrows/NegativeMaxCommitsThrows

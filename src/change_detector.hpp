@@ -1,6 +1,7 @@
 #pragma once
 
 #include <optional>
+#include <vector>
 
 #include <opencv2/core.hpp>
 
@@ -27,18 +28,21 @@ public:
     // to count as "changed", after blurring. Filters out sensor noise
     // and small lighting flicker.
     //
-    // ignoreRegion, when set, excludes that rectangle (in the same
+    // ignoreRegions excludes each of these rectangles (in the same
     // coordinate space as the frames passed to compare()/
-    // compareWithRegion(), clipped to the frame's own bounds -- nothing
-    // throws if it's partially or entirely outside them) from both the
-    // changed-% count and the bounding box: a second monitor, a
-    // blinking status LED, or a wall clock in frame would otherwise
-    // read as constant "changing" noise no --pixel-diff-threshold/
-    // --blur-kernel-size retuning can filter out, since both already
-    // operate on the whole frame uniformly and have no notion of
-    // "this part doesn't matter."
+    // compareWithRegion(), each clipped independently to the frame's own
+    // bounds -- nothing throws if one is partially or entirely outside
+    // them) from both the changed-% count and the bounding box: a
+    // second monitor, a blinking status LED, or a wall clock in frame
+    // would otherwise read as constant "changing" noise no --pixel-diff-
+    // threshold/--blur-kernel-size retuning can filter out, since both
+    // already operate on the whole frame uniformly and have no notion of
+    // "this part doesn't matter." A real desk shot can easily have more
+    // than one such distraction at once (a monitor *and* a wall clock),
+    // so this takes as many as the caller wants to pass, not just one --
+    // empty (the default) excludes nothing.
     explicit ChangeDetector(int pixelDiffThreshold = 25, int blurKernelSize = 21,
-                             std::optional<cv::Rect> ignoreRegion = std::nullopt);
+                             std::vector<cv::Rect> ignoreRegions = {});
 
     // Returns percentage (0.0-100.0) of pixels that differ between the
     // two frames. Frames must be the same size. Defined in terms of
@@ -59,7 +63,7 @@ private:
 
     int pixelDiffThreshold_;
     int blurKernelSize_;
-    std::optional<cv::Rect> ignoreRegion_;
+    std::vector<cv::Rect> ignoreRegions_;
 };
 
 }  // namespace palim

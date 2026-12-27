@@ -304,7 +304,12 @@ Config parseArgs(const std::vector<std::string>& args, const char* homeDir) {
         } else if (arg == "--blur-kernel-size") {
             config.blurKernelSize = parsePositiveOddInt(arg, nextValue(arg, effectiveArgs, i));
         } else if (arg == "--ignore-region") {
-            config.ignoreRegion = parseRect(arg, nextValue(arg, effectiveArgs, i));
+            // Unlike every other flag here, this one accumulates rather
+            // than overwrites -- see Config::ignoreRegions's own comment
+            // for why a real desk shot can need more than one exclusion
+            // zone at once, and config.hpp's own parseArgs comment for
+            // how that interacts with a --config file's own regions.
+            config.ignoreRegions.push_back(parseRect(arg, nextValue(arg, effectiveArgs, i)));
         } else if (arg == "--max-consecutive-grab-failures") {
             config.maxConsecutiveGrabFailures = parseIntAtLeast(arg, nextValue(arg, effectiveArgs, i), 1);
         } else if (arg == "--dry-run") {

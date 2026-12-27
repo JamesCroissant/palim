@@ -1,14 +1,16 @@
 #include "change_detector.hpp"
 
+#include <utility>
+
 #include <opencv2/imgproc.hpp>
 
 namespace palim {
 
 ChangeDetector::ChangeDetector(int pixelDiffThreshold, int blurKernelSize,
-                                std::optional<cv::Rect> ignoreRegion)
+                                std::vector<cv::Rect> ignoreRegions)
     : pixelDiffThreshold_(pixelDiffThreshold),
       blurKernelSize_(blurKernelSize),
-      ignoreRegion_(ignoreRegion) {}
+      ignoreRegions_(std::move(ignoreRegions)) {}
 
 cv::Mat ChangeDetector::preprocess(const cv::Mat& frame, int blurKernelSize) {
     cv::Mat gray;
@@ -32,9 +34,12 @@ cv::Mat ChangeDetector::changedMask(const cv::Mat& prevFrame, const cv::Mat& cur
     // Zeroed out, not cropped away: changedPixels/totalPixels below both
     // still divide by the whole frame's area, so an ignored region just
     // can never itself cross the threshold -- it doesn't also shrink
-    // what "100% changed" means for the rest of the frame.
-    if (ignoreRegion_) {
-        const cv::Rect clipped = *ignoreRegion_ & cv::Rect(0, 0, mask.cols, mask.rows);
+    // what "100% changed" means for the rest of the frame. Each region
+    // is clipped independently, so one entirely or partially outside the
+    // frame doesn't affect whether another, fully in-bounds region still
+    // gets masked.
+    for (const cv::Rect& region : ignoreRegions_) {
+        const cv::Rect clipped = region & cv::Rect(0, 0, mask.cols, mask.rows);
         if (clipped.area() > 0) {
             mask(clipped).setTo(0);
         }

@@ -57,20 +57,24 @@ struct Config {
     // recompiling.
     int pixelDiffThreshold = 25;
     int blurKernelSize = 21;
-    // ChangeDetector's own third constructor argument -- a rectangle
-    // (in frame pixel coordinates) to exclude from both the changed-%
-    // count and the bounding box, for a part of the frame that changes
-    // on its own and would otherwise read as permanent "changing" noise
-    // no amount of retuning pixelDiffThreshold/blurKernelSize can filter
-    // out, since both already apply uniformly across the whole frame: a
-    // second monitor, a blinking status LED, a wall clock. nullopt (the
-    // default) excludes nothing, matching this project's behavior
-    // before this existed. Not bounds-checked against width/height at
-    // parse time -- the real frame size isn't known yet at that point
-    // (a camera can report a different resolution than requested), and
-    // ChangeDetector itself already clips it to whatever frame it's
-    // actually given.
-    std::optional<cv::Rect> ignoreRegion;
+    // ChangeDetector's own third constructor argument -- one rectangle
+    // per --ignore-region flag (in frame pixel coordinates) to exclude
+    // from both the changed-% count and the bounding box, for a part of
+    // the frame that changes on its own and would otherwise read as
+    // permanent "changing" noise no amount of retuning
+    // pixelDiffThreshold/blurKernelSize can filter out, since both
+    // already apply uniformly across the whole frame: a second monitor,
+    // a blinking status LED, a wall clock -- and a real desk shot can
+    // have more than one of those at once, so unlike every other flag
+    // above, --ignore-region is repeatable and each occurrence adds to
+    // this list rather than overwriting the last (see parseArgs's own
+    // comment). Empty (the default) excludes nothing, matching this
+    // project's behavior before --ignore-region existed. Not
+    // bounds-checked against width/height at parse time -- the real
+    // frame size isn't known yet at that point (a camera can report a
+    // different resolution than requested), and ChangeDetector itself
+    // already clips each region to whatever frame it's actually given.
+    std::vector<cv::Rect> ignoreRegions;
     // How many consecutive failed grabs the capture thread tolerates
     // (each retried after a short delay) before giving up and treating
     // the camera as actually disconnected, rather than a transient
@@ -128,8 +132,8 @@ struct Config {
 // --threshold <percent>, --stable-ms <ms>, --output-dir <path>,
 // --frame-history-capacity <frames>, --max-commits <count>,
 // --pixel-diff-threshold <0-254>, --blur-kernel-size <odd px>,
-// --ignore-region <x,y,w,h>, --max-consecutive-grab-failures <count>,
-// --dry-run, --check, --config <path>, --version/-v, --help/-h.
+// --ignore-region <x,y,w,h> (repeatable), --max-consecutive-grab-failures
+// <count>, --dry-run, --check, --config <path>, --version/-v, --help/-h.
 //
 // --config PATH reads that file (one flag, and its value if any, per
 // non-blank/non-comment line -- see config.cpp's readConfigFileArgs)
@@ -140,6 +144,12 @@ struct Config {
 // same flags that actually appear later in `args` (i.e. on the real
 // command line, not inside the file) silently take priority over the
 // file's own setting, with no separate override mechanism needed.
+// --ignore-region is the one exception to that "repeated flag
+// overwrites" rule: every occurrence, file and command line alike, adds
+// its own region to Config::ignoreRegions rather than replacing
+// whichever came before, so a --config file's own regions and the real
+// command line's can both apply at once -- see Config::ignoreRegions's
+// own comment for why only this one flag needs that.
 //
 // `homeDir` (typically std::getenv("HOME"), see main.cpp's own call
 // site) is used only when `args` has no --config at all: parseArgs then
