@@ -111,6 +111,21 @@ struct Config {
     // can't do either, since it still needs DISPLAY/WAYLAND_DISPLAY set
     // for its own preview window.
     bool check = false;
+    // When set, the real pipeline runs exactly as it would otherwise
+    // (camera, change detection, commits actually written to disk) but
+    // main() never calls cv::namedWindow()/cv::imshow()/cv::waitKey() --
+    // so, unlike every mode above, this one needs no display at all.
+    // Until now the display check right before the camera opens (see
+    // display_availability.hpp's own comment) meant palim simply
+    // couldn't run its real detection/commit loop at all on a machine
+    // with no graphical session ever running -- a camera-equipped,
+    // always-on box with no desktop environment, not --check's one-shot
+    // "does the camera open" confirmation (which never runs the
+    // pipeline) and not --dry-run's tuning aid (which still needs a
+    // display for its own live preview window, just skips writing to
+    // disk). The exact same gap, and the exact same fix, as the sibling
+    // focus-monitor project's own --headless.
+    bool headless = false;
 };
 
 // Parses palim's CLI flags into a Config, starting from the defaults
@@ -133,7 +148,8 @@ struct Config {
 // --frame-history-capacity <frames>, --max-commits <count>,
 // --pixel-diff-threshold <0-254>, --blur-kernel-size <odd px>,
 // --ignore-region <x,y,w,h> (repeatable), --max-consecutive-grab-failures
-// <count>, --dry-run, --check, --config <path>, --version/-v, --help/-h.
+// <count>, --dry-run, --check, --headless, --config <path>, --version/-v,
+// --help/-h.
 //
 // --config PATH reads that file (one flag, and its value if any, per
 // non-blank/non-comment line -- see config.cpp's readConfigFileArgs)

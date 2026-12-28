@@ -66,7 +66,7 @@ void printUsage(std::ostream& out) {
            "[--frame-history-capacity FRAMES] [--max-commits COUNT] "
            "[--pixel-diff-threshold 0-254] [--blur-kernel-size ODD_PX] "
            "[--ignore-region X,Y,W,H]... "
-           "[--max-consecutive-grab-failures COUNT] [--dry-run] [--check] [--config PATH] "
+           "[--max-consecutive-grab-failures COUNT] [--dry-run] [--check] [--headless] [--config PATH] "
            "[--version] [--help]\n";
 }
 }  // namespace
@@ -127,7 +127,11 @@ int main(int argc, char** argv) {
     // exists, letting a camera/device-path problem be confirmed from a
     // plain SSH session with no X forwarding, unlike --dry-run, which
     // still runs the full pipeline (including the live preview window).
-    if (!config.check &&
+    // Skipped for --headless for the same underlying reason, just for a
+    // real session instead of a one-shot check -- see Config::headless's
+    // own comment for why requiring a display at all was a real gap, not
+    // just a --check-specific one.
+    if (!config.check && !config.headless &&
         !palim::displayAvailable(std::getenv("DISPLAY"), std::getenv("WAYLAND_DISPLAY"))) {
         std::cerr << "Error: no display available (DISPLAY and WAYLAND_DISPLAY are both unset). "
                      "palim needs a GUI session to show its preview window.\n";
@@ -298,10 +302,28 @@ int main(int argc, char** argv) {
     // --- Main thread: owns the GUI. OpenCV's highgui isn't guaranteed
     // thread-safe across backends, so window creation / imshow / waitKey
     // all stay here rather than moving into captureThread.
+    //
+    // --headless never creates windowName, reads displayFrame, or reads
+    // a key back -- there's no window for any of the three to mean
+    // anything to (the capture thread still updates displayFrame
+    // unconditionally; the cost of that one cv::Mat header assignment
+    // per frame isn't worth a second code path in a different thread
+    // just to skip it). Exit for a headless session comes from the same
+    // two places a real run's own Esc already shares with: Ctrl-C/
+    // SIGTERM (ShutdownFlag) or a camera disconnect (captureThread's own
+    // ConsecutiveFailureGuard, which also requests shutdown) -- just
+    // never from a keypress, since there's no window to read one from
+    // either.
     const std::string windowName = "palim";
-    cv::namedWindow(windowName, cv::WINDOW_AUTOSIZE);
+    if (!config.headless) {
+        cv::namedWindow(windowName, cv::WINDOW_AUTOSIZE);
+    }
 
     while (!palim::ShutdownFlag::instance().requested()) {
+        if (config.headless) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+            continue;
+        }
         cv::Mat frame;
         {
             std::lock_guard<std::mutex> lock(displayMutex);
@@ -332,7 +354,14 @@ int main(int argc, char** argv) {
     // Verified directly under Xvfb that namedWindow/imshow/waitKey/
     // destroyAllWindows all work as expected in this environment, so
     // this isn't just a theoretical gap to close for symmetry.
-    cv::destroyAllWindows();
+    // --headless never created a window in the first place -- skipping
+    // this call entirely, not just trusting it to be a harmless no-op,
+    // is the same caution displayAvailable()'s own comment already gives
+    // cv::namedWindow() itself: nothing here has verified that any
+    // highgui call is safe to make without a display actually reachable.
+    if (!config.headless) {
+        cv::destroyAllWindows();
+    }
 
     captureThread.join();
     processingThread.join();

@@ -214,14 +214,20 @@ camera and exits cleanly with an error if neither is set, rather than
 starting the camera and all three worker threads only to abort when
 `cv::namedWindow()` reaches for a display that isn't there.
 
+`--headless` skips that requirement (and the preview window itself) so
+the real capture/detection/commit loop can run on a machine with no
+desktop environment at all -- see `--headless`'s own entry below.
+
 ### Exit codes
 
-- `0`: a normal exit -- Esc, `Ctrl-C`/`kill`, `--help`, `--version`, or
-  `--check` succeeding (confirming the camera opens, without ever
-  running the capture pipeline), all intentional, nothing worth
-  automatically retrying.
-- `1`: a startup error (bad arguments, no display available, the
-  camera failing to open).
+- `0`: a normal exit -- Esc (not applicable under `--headless`, which
+  has no window to read it from), `Ctrl-C`/`kill`, `--help`,
+  `--version`, or `--check` succeeding (confirming the camera opens,
+  without ever running the capture pipeline), all intentional, nothing
+  worth automatically retrying.
+- `1`: a startup error (bad arguments, no display available -- skipped
+  entirely under `--check`/`--headless`, see their own entries below --
+  the camera failing to open).
 - `2`: the camera disconnected mid-session (gave up after enough
   consecutive failed frame grabs in a row). Kept distinct from `0`/`1`
   so a supervisor -- a systemd unit with
@@ -251,6 +257,16 @@ exactly the condition `palim` already exits `1` for on its own (see
 above), which `SuccessExitStatus=1` then treats as a normal,
 non-retried stop rather than a crash loop.
 
+A machine with no graphical login session at all -- a camera-only,
+always-on box, not one running unattended behind an *existing* desktop
+session -- has no `DISPLAY`/`WAYLAND_DISPLAY` to inherit in the first
+place, so the user unit above would just exit `1` immediately every
+time. Passing `--headless` on `ExecStart` instead lets the real
+capture/detection/commit loop run with no display at all (see
+`--headless`'s own entry below), so such a machine can register palim
+as a system-wide unit (`/etc/systemd/system/`) instead of a user one,
+without ever needing `graphical-session.target`.
+
 All of that is configurable via flags instead of recompiling:
 
 ```sh
@@ -273,6 +289,7 @@ All of that is configurable via flags instead of recompiling:
 | `--max-consecutive-grab-failures` | how many consecutive failed camera grabs the capture thread tolerates before giving up and treating the camera as disconnected | `30` |
 | `--dry-run` | run the full pipeline (camera, detection, live preview, console output) but never touch disk -- no `--output-dir` created, no `commits/NNN` written. For tuning `--threshold`/`--pixel-diff-threshold`/`--blur-kernel-size` against a real camera and room before committing to a real run | off |
 | `--check` | confirm `--device`/`--width`/`--height` actually open a working camera, then exit -- never opens the preview window or starts the capture/detection/storage threads, so (unlike `--dry-run` above) it needs no `DISPLAY`/`WAYLAND_DISPLAY` at all. For a systemd `ExecStartPre` health check, or just confirming a camera/device-path change works from a plain SSH session with no X forwarding | off |
+| `--headless` | run the real capture/detection/commit pipeline -- unlike `--check` above, which never starts it, and unlike `--dry-run` above, which still shows the live preview -- but never call `cv::namedWindow`/`cv::imshow`/`cv::waitKey`, so (like `--check`) it needs no `DISPLAY`/`WAYLAND_DISPLAY` at all. For an always-on, camera-only box with no desktop environment ever running, not one running unattended behind an *existing* graphical login (the only case the systemd section above otherwise has an answer for). The only ways to end a `--headless` session are the same two non-keypress paths a real session already has: `Ctrl-C`/`kill`, or the camera disconnecting | off |
 | `--config` | load any of the flags above from a file instead of retyping them every run -- one flag (and its value, if any) per line, `#` starts a comment to the end of its line, blank/comment-only lines are ignored. A same-named flag that actually appears on the real command line always overrides the file's own value. When `--config` isn't given at all, `$HOME/.palim.conf` is loaded automatically if it exists | — |
 | `--version` / `-v` | print `palim <commit>` (the exact commit this binary was built from) and exit `0` -- takes priority over every other flag except `--help` | — |
 | `--help` / `-h` | print usage and exit `0` -- takes priority over every other flag, valid or not | — |
@@ -447,6 +464,7 @@ Sections referenced below are from the original project spec; see
 - [x] `--ignore-region x,y,w,h` excludes a rectangle of the frame (a second monitor, a blinking status LED, a wall clock) from both the changed-% count and the bounding box, for a part of the frame that changes on its own and no amount of `--pixel-diff-threshold`/`--blur-kernel-size` retuning can filter out (Phase 58)
 - [x] `changed_region` covers the whole change, not just wherever it happened to be on the single frame that first crossed the threshold -- a change spanning several frames before settling down now gets the union of every one of those frames' own regions (Phase 59)
 - [x] `--ignore-region` is repeatable, so more than one distraction (a second monitor *and* a wall clock) can each get their own exclusion zone at once, instead of only ever the single region the flag could previously name (Phase 60)
+- [x] `--headless` runs the real capture/detection/commit pipeline with no display at all, instead of only `--check`'s one-shot camera check or `--dry-run`'s tuning aid (which still needs a display for its own preview window) -- for an always-on, camera-only box with no desktop environment ever running (Phase 61)
 - [ ] Physical-side "what" changed (object recognition, beyond the bounding box above)
 - [ ] "Possible cause" debugging suggestions
 

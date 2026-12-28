@@ -3076,3 +3076,67 @@ flags against a nonexistent device: both parsed without error, and
 execution reached the same "Failed to open camera" `--check` already
 reports for a bad device path, confirming the repeated flag doesn't
 trip any parse-time rejection end to end.
+
+## Phase 61: `--headless` runs the real pipeline with no display at all
+
+Phase 52 added `--check`, so a camera/device-path problem could be
+confirmed from a plain SSH session with no X forwarding -- but `--check`
+only ever confirms the camera opens, then exits; it never runs the real
+capture/detection/storage pipeline at all. `--dry-run` (Phase 42) does
+run that full pipeline, but still shows the live preview window, so it
+still needs `DISPLAY`/`WAYLAND_DISPLAY` set, same as a real run. Between
+those two, there was no way to run palim's actual purpose -- watching a
+desk and writing real commits -- on a machine with no graphical session
+ever running at all: a camera-only, always-on box with no desktop
+environment, not one running unattended behind an *existing* graphical
+login (the only case the systemd section's existing user-unit sample,
+Phase 40, has an answer for). The exact same gap, and the exact same
+fix, as the sibling focus-monitor project's own `--headless`.
+
+Added `Config::headless` (default `false`) alongside the existing
+`dryRun`/`check` fields. `main.cpp` skips the display-availability
+check for it the same way it already does for `--check` (both now
+appear in that condition), never calls `cv::namedWindow()`, and in the
+main thread's own loop -- the only place any of the three worker
+threads' own logic (capture, change detection, commit writing) ever
+touches `highgui` -- replaces the `cv::imshow()`/`cv::waitKey()`/Esc
+handling with a plain `std::this_thread::sleep_for()` wait for
+`ShutdownFlag`. The capture thread still updates the shared
+`displayFrame` unconditionally either way; that one `cv::Mat` header
+assignment per frame is cheap enough that a second code path in a
+*different* thread, just to skip it, isn't worth the risk of the two
+threads' behavior silently drifting apart later. `cv::destroyAllWindows()`
+at the end is skipped too, under the same caution
+`displayAvailable()`'s own comment already gives `cv::namedWindow()`
+itself: nothing here has verified any `highgui` call is safe to make
+without a display actually reachable, so none are called at all rather
+than trusting one to be a harmless no-op. A `--headless` session's only
+ways to end are the same two non-keypress paths a real session already
+has: `Ctrl-C`/`SIGTERM` (`ShutdownFlag`), or the camera disconnecting
+(`ConsecutiveFailureGuard`, in the capture thread) -- there's no Esc to
+read, since there's no window to read it from.
+
+Added `HeadlessFlagDefaultsToFalse`/`HeadlessFlagIsAccepted` to
+`tests/test_config.cpp`, mirroring the existing `--check`/`--dry-run`
+tests, plus `DryRunAndHeadlessCanBothBeSet`/`CheckAndHeadlessCanBothBeSet`
+confirming `parseArgs` treats all three as independent (main.cpp's own
+`--check` early-return is what actually makes `--headless` irrelevant
+in that specific combination -- that's main.cpp's business, not
+`parseArgs`'s to enforce).
+
+**Verified**: confirmed load-bearing -- temporarily renamed the
+`--headless` branch in `config.cpp` to a different flag string and got
+exactly the three tests that pass `--headless` fail
+(`HeadlessFlagIsAccepted`, `DryRunAndHeadlessCanBothBeSet`,
+`CheckAndHeadlessCanBothBeSet`; `HeadlessFlagDefaultsToFalse`, which
+never passes it, correctly kept passing); restored and reconfirmed the
+full `ctest` suite (220 tests, up from 216) green, clean under
+`-Wall -Wextra -Wshadow -Wpedantic -Werror`. Ran the real `palim`
+binary directly in this container (no `DISPLAY`/`WAYLAND_DISPLAY` set,
+no real camera): without `--headless`, `./build/palim --device
+/dev/video99` fails with the "no display available" error, as before;
+with `--headless` added, the exact same command skips that error
+entirely and reaches the camera-open failure instead ("Failed to open
+camera at /dev/video99") -- direct, end-to-end proof the display check
+is genuinely skipped for this flag's own code path, not coincidentally
+unreached. `--help`'s usage line lists the new flag.

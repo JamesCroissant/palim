@@ -316,6 +316,8 @@ Config parseArgs(const std::vector<std::string>& args, const char* homeDir) {
             config.dryRun = true;
         } else if (arg == "--check") {
             config.check = true;
+        } else if (arg == "--headless") {
+            config.headless = true;
         } else {
             throw std::invalid_argument("unrecognized argument: " + arg);
         }

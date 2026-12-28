@@ -279,6 +279,31 @@ TEST(ParseArgs, CheckFlagSetsCheck) {
     EXPECT_TRUE(config.check);
 }
 
+TEST(ParseArgs, HeadlessFlagDefaultsToFalse) {
+    EXPECT_FALSE(palim::parseArgs({}).headless);
+}
+
+TEST(ParseArgs, HeadlessFlagIsAccepted) {
+    const auto config = palim::parseArgs({"--headless"});
+    EXPECT_TRUE(config.headless);
+}
+
+// --headless and --dry-run/--check are independent flags -- nothing in
+// parseArgs itself treats them as mutually exclusive (main.cpp's own
+// --check early-return makes --headless irrelevant in that combination,
+// but that's main.cpp's business, not parseArgs's to enforce).
+TEST(ParseArgs, DryRunAndHeadlessCanBothBeSet) {
+    const auto config = palim::parseArgs({"--dry-run", "--headless"});
+    EXPECT_TRUE(config.dryRun);
+    EXPECT_TRUE(config.headless);
+}
+
+TEST(ParseArgs, CheckAndHeadlessCanBothBeSet) {
+    const auto config = palim::parseArgs({"--check", "--headless"});
+    EXPECT_TRUE(config.check);
+    EXPECT_TRUE(config.headless);
+}
+
 TEST(ParseArgs, UnrecognizedFlagThrows) {
     EXPECT_THROW(palim::parseArgs({"--bogus"}), std::invalid_argument);
 }
