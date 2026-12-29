@@ -465,6 +465,7 @@ Sections referenced below are from the original project spec; see
 - [x] `changed_region` covers the whole change, not just wherever it happened to be on the single frame that first crossed the threshold -- a change spanning several frames before settling down now gets the union of every one of those frames' own regions (Phase 59)
 - [x] `--ignore-region` is repeatable, so more than one distraction (a second monitor *and* a wall clock) can each get their own exclusion zone at once, instead of only ever the single region the flag could previously name (Phase 60)
 - [x] `--headless` runs the real capture/detection/commit pipeline with no display at all, instead of only `--check`'s one-shot camera check or `--dry-run`'s tuning aid (which still needs a display for its own preview window) -- for an always-on, camera-only box with no desktop environment ever running (Phase 61)
+- [x] `RingBuffer`, the generic container `FrameHistory` is built on, rejects a zero capacity with a clean exception instead of segfaulting on its first `push()` (Phase 62)
 - [ ] Physical-side "what" changed (object recognition, beyond the bounding box above)
 - [ ] "Possible cause" debugging suggestions
 

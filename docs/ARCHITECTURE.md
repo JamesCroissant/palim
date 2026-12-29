@@ -3140,3 +3140,48 @@ entirely and reaches the camera-open failure instead ("Failed to open
 camera at /dev/video99") -- direct, end-to-end proof the display check
 is genuinely skipped for this flag's own code path, not coincidentally
 unreached. `--help`'s usage line lists the new flag.
+
+## Phase 62: `RingBuffer(0)` segfaulted instead of rejecting a nonsensical capacity
+
+`ring_buffer.hpp`'s `RingBuffer<T>` is a generic, fixed-capacity circular
+buffer -- `FrameHistory`'s own storage, and the thing `--frame-history-
+capacity` actually sizes -- but its constructor never checked that
+`capacity` was anything in particular. A capacity of zero builds a
+zero-size `std::vector<T>` and then immediately breaks both of `push()`'s
+own invariants on the very first call: `buffer_[writeIndex_]` has no
+valid index at all to write to (there's no element zero of an empty
+vector), and `writeIndex_ = (writeIndex_ + 1) % capacity_` divides by
+zero. Neither is a "weird value that happens to work out" -- both are
+undefined behavior, confirmed directly: a standalone `RingBuffer<int>(0)`
+followed by one `push()`, built with
+`-fsanitize=address,undefined`, segfaulted inside `push()` on a
+null-pointer write, exactly where the out-of-bounds index resolves to.
+
+Not reachable today through this project's own real call path --
+`config.cpp`'s `--frame-history-capacity` parsing already rejects
+anything less than 1 via `parseIntAtLeast(arg, value, 1)`, and
+`FrameHistory`'s constructor passes that value straight through -- the
+same "latent, not yet triggered" shape as Phase 33/34's own preemption
+races before anything concretely collided with them. But a generic,
+reusable container used by exactly one caller today isn't guaranteed to
+stay that way, and nothing about `RingBuffer` itself should depend on
+every current and future caller independently rediscovering "never
+pass zero" instead of the constructor simply refusing to build an
+unusable object in the first place.
+
+Fixed by having the constructor throw `std::invalid_argument` when
+`capacity` is zero, matching the exception type `config.cpp`'s own
+validation already throws for every other "this argument doesn't make
+sense" case in this codebase.
+
+Added `RingBuffer.ZeroCapacityThrowsInsteadOfLeavingAnUnusableBuffer` to
+`tests/test_ring_buffer.cpp`.
+
+**Verified**: confirmed load-bearing -- temporarily removed the new
+check and got exactly that one new test fail; restored it and
+reconfirmed the full `ctest` suite (221 tests, up from 220) green,
+clean under `-Wall -Wextra -Wshadow -Wpedantic -Werror`. Separately
+rebuilt the standalone zero-capacity repro above with the fix in place:
+it now throws `std::invalid_argument("RingBuffer capacity must be at
+least 1")` and cleanly aborts via an uncaught exception instead of
+segfaulting.

@@ -4,6 +4,10 @@
 
 namespace {
 
+TEST(RingBuffer, ZeroCapacityThrowsInsteadOfLeavingAnUnusableBuffer) {
+    EXPECT_THROW(palim::RingBuffer<int>(0), std::invalid_argument);
+}
+
 TEST(RingBuffer, HoldsItemsInOrderBeforeFull) {
     palim::RingBuffer<int> rb(3);
     rb.push(1);

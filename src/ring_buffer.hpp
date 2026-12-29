@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -12,7 +13,22 @@ namespace palim {
 template <typename T>
 class RingBuffer {
 public:
-    explicit RingBuffer(std::size_t capacity) : buffer_(capacity), capacity_(capacity) {}
+    // Zero isn't just a degenerate "always empty" buffer: push() indexes
+    // buffer_[writeIndex_] (out of bounds on a zero-size vector, since
+    // there's no valid index at all) and advances writeIndex_ via
+    // `% capacity_` (division by zero). FrameHistory's only real caller
+    // already can't reach this (--frame-history-capacity is validated
+    // >= 1 in config.cpp before ever reaching here), but a generic,
+    // reusable container shouldn't depend on every current and future
+    // caller independently reconstructing that same invariant to avoid
+    // undefined behavior. Confirmed directly: RingBuffer<int>(0) followed
+    // by one push() segfaults under AddressSanitizer (a null-pointer
+    // write in push()) without this check.
+    explicit RingBuffer(std::size_t capacity) : buffer_(capacity), capacity_(capacity) {
+        if (capacity_ == 0) {
+            throw std::invalid_argument("RingBuffer capacity must be at least 1");
+        }
+    }
 
     void push(T item) {
         buffer_[writeIndex_] = std::move(item);
