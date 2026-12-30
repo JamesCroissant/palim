@@ -110,6 +110,35 @@ jobs:
           fi
           echo "palim --check skipped the display check and failed at camera-open instead, as expected"
 
+          # --headless (Phase 61) skips the same display check --check
+          # does, for the same underlying reason (see Config::headless's
+          # own comment in config.hpp), but unlike --check it's meant to
+          # run the real capture/detection/commit pipeline, not exit
+          # immediately after confirming the camera opens. That
+          # pipeline never actually starts here though: main.cpp opens
+          # the camera *before* checking config.check or spawning any of
+          # the three worker threads, so --headless against a
+          # nonexistent camera in this no-camera runner fails at the
+          # exact same camera-open check --check's own smoke test above
+          # already exercises, before any thread, queue, or GUI-less
+          # main loop of its own ever runs -- this step is purely about
+          # confirming --headless's own display-check skip is wired up
+          # the same way --check's already is, not about exercising the
+          # pipeline itself (which, same as main.cpp's camera/V4L2 code
+          # generally, can't be exercised live in this container either
+          # way).
+          set +e
+          output="$(./palim --headless 2>&1)"
+          status=$?
+          set -e
+          if [ "$status" -ne 1 ] || grep -q "no display available" <<< "$output" || \
+             ! grep -q "Failed to open camera" <<< "$output"; then
+            echo "Expected exit code 1 with a 'Failed to open camera' message (and no 'no display available' one), got status $status and:" >&2
+            echo "$output" >&2
+            exit 1
+          fi
+          echo "palim --headless skipped the display check and failed at camera-open instead, as expected"
+
           ./palim-timeline --help
           echo "palim-timeline --help exited 0 as expected"
 
