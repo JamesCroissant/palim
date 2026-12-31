@@ -227,7 +227,9 @@ desktop environment at all -- see `--headless`'s own entry below.
   worth automatically retrying.
 - `1`: a startup error (bad arguments, no display available -- skipped
   entirely under `--check`/`--headless`, see their own entries below --
-  the camera failing to open).
+  the camera failing to open, or `--output-dir` pointing somewhere that
+  can't actually become a directory -- a regular file already there, a
+  read-only parent, a permissions problem).
 - `2`: the camera disconnected mid-session (gave up after enough
   consecutive failed frame grabs in a row). Kept distinct from `0`/`1`
   so a supervisor -- a systemd unit with
@@ -466,6 +468,7 @@ Sections referenced below are from the original project spec; see
 - [x] `--ignore-region` is repeatable, so more than one distraction (a second monitor *and* a wall clock) can each get their own exclusion zone at once, instead of only ever the single region the flag could previously name (Phase 60)
 - [x] `--headless` runs the real capture/detection/commit pipeline with no display at all, instead of only `--check`'s one-shot camera check or `--dry-run`'s tuning aid (which still needs a display for its own preview window) -- for an always-on, camera-only box with no desktop environment ever running (Phase 61)
 - [x] `RingBuffer`, the generic container `FrameHistory` is built on, rejects a zero capacity with a clean exception instead of segfaulting on its first `push()` (Phase 62)
+- [x] A `--output-dir` that can't actually become a directory (a regular file already there, a read-only parent, a permissions problem) is reported and shuts down cleanly, instead of crashing the whole process via an uncaught exception out of the storage thread (Phase 63)
 - [ ] Physical-side "what" changed (object recognition, beyond the bounding box above)
 - [ ] "Possible cause" debugging suggestions
 

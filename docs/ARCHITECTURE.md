@@ -3185,3 +3185,70 @@ rebuilt the standalone zero-capacity repro above with the fix in place:
 it now throws `std::invalid_argument("RingBuffer capacity must be at
 least 1")` and cleanly aborts via an uncaught exception instead of
 segfaulting.
+
+## Phase 63: a bad `--output-dir` crashed the whole process instead of reporting a clean error
+
+Found rereading `main.cpp`'s storage thread fresh: `SnapshotWriter`'s
+constructor calls `std::filesystem::create_directories(outputDir_)`
+with nothing around it to catch a failure, and `main.cpp` constructs
+one via `snapshotWriter.emplace(config.outputDir, config.maxCommits)`
+inside `storageThread`'s own lambda, also with no `try`/`catch`. If
+`--output-dir` names a path `create_directories` can't actually turn
+into a directory -- a regular file already sitting there, a read-only
+parent, a permissions problem -- that throws
+`std::filesystem::filesystem_error` straight out of the constructor,
+and from there straight out of a `std::thread`'s entry function with
+nothing above it to catch it. The C++ standard doesn't let an exception
+escape a thread's function and keep running: it calls
+`std::terminate()`, which aborts the *entire* process, including the
+still-running capture and processing threads, mid-session.
+
+This is the exact same hazard class Phase 27 already fixed for
+`write()`'s own `create_directories` call (a stray file occupying the
+"NNN" path a commit needs to become) -- just one level up, in the
+constructor, and never covered by that fix: every test written against
+`SnapshotWriter` since (including Phase 27's own) constructs it against
+a plain, freshly-`remove_all`'d temp directory, so the constructor's
+own `create_directories` call has never once been exercised against a
+path collision.
+
+Confirmed directly with a standalone program linked against
+`palim_lib`: pointed a fresh `SnapshotWriter`'s constructor at a path
+with a regular file already sitting at it (the same collision shape
+Phase 27's own test uses, just one level up) and watched it abort with
+`terminate called after throwing an instance of
+'std::filesystem::__cxx11::filesystem_error'` -- confirming this isn't
+a theoretical gap but a real, reproducible crash.
+
+Fixed in `main.cpp`, not `snapshot_writer.cpp`: wrapped the
+`snapshotWriter.emplace(...)` call in `storageThread`'s lambda in a
+`try`/`catch` for `std::filesystem::filesystem_error`. On catch, prints
+a clear `std::cerr` message naming the path and the underlying error
+(matching every other startup-failure message in this file), sets a new
+`outputDirFailed` atomic (the same shape as the existing
+`cameraDisconnected` atomic right above it in the source), calls
+`palim::ShutdownFlag::instance().request()` to cleanly stop the capture
+and processing threads the exact same way a camera disconnect already
+does, and returns from the lambda early -- skipping the `while (true)`
+loop entirely rather than ever touching `snapshotWriter` again. `main()`
+checks `outputDirFailed` right after joining all three threads and
+returns exit code `1` (the same "a startup error, don't bother
+retrying" code every other unrecoverable startup failure in this
+function already uses), checked ahead of `cameraDisconnected`'s own
+`2` -- the two can't both be true in practice (the camera opens long
+before the storage thread ever runs), but the one
+`Restart=on-failure` should never retry wins if they somehow were.
+
+**Verified**: confirmed load-bearing with the same standalone-program
+approach used to find the bug -- replaced the bare `emplace()` call
+with the exact `try`/`catch` now in `main.cpp` and reran the identical
+path-collision repro: it now prints `Failed to create --output-dir
+"...": filesystem error: ...` and returns cleanly instead of aborting.
+Full `ctest` suite (221 tests, unchanged -- `main.cpp` itself has no
+test coverage of its own, the same established gap every other
+camera-dependent piece of it already has) still green after a clean
+rebuild, clean under `-Wall -Wextra -Wshadow -Wpedantic -Werror`. Also
+ran the real `palim` binary directly against `--help`, an unrecognized
+flag, `--check`, and `--headless` (all exercised before `main.cpp`
+ever reaches the storage thread in this camera-less container) to
+confirm none of those paths regressed.

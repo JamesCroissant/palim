@@ -1,6 +1,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
 #include <mutex>
 #include <optional>
@@ -190,6 +191,13 @@ int main(int argc, char** argv) {
     // than relying on a guarantee that's easy to reason past later.
     std::atomic<bool> cameraDisconnected{false};
 
+    // Same shape as cameraDisconnected above, for the other unrecoverable
+    // startup failure that can only be discovered once the storage
+    // thread actually runs: --output-dir pointing somewhere
+    // create_directories can't turn into a directory (a regular file
+    // already at that path, a read-only parent, a permissions problem).
+    std::atomic<bool> outputDirFailed{false};
+
     // --- Capture thread: the only thread that touches `camera`.
     // "camera = std::move(camera)" move-captures the outer `camera` into
     // a same-named variable local to the lambda; `mutable` is needed
@@ -276,7 +284,34 @@ int main(int argc, char** argv) {
     std::thread storageThread([&] {
         std::optional<palim::SnapshotWriter> snapshotWriter;
         if (!config.dryRun) {
-            snapshotWriter.emplace(config.outputDir, config.maxCommits);
+            // SnapshotWriter's constructor calls create_directories on
+            // --output-dir, which throws std::filesystem::filesystem_error
+            // if that path can't actually become a directory (a regular
+            // file already sitting there, a read-only parent, a
+            // permissions problem) -- the exact same hazard write()'s own
+            // create_directories call already had until Phase 27 guarded
+            // it, just one level up and never covered by that fix, since
+            // the constructor only ever ran against a plain temp
+            // directory in every test written since. Left uncaught here,
+            // this would throw straight out of a std::thread's entry
+            // function with nothing above it to catch it -- not merely
+            // crashing the storage thread, but calling std::terminate()
+            // on the whole process, taking the still-running capture and
+            // processing threads down with it mid-session. Caught here
+            // and turned into the same clean, already-established
+            // shutdown path every other unrecoverable startup failure in
+            // this function uses (see cameraDisconnected above):
+            // outputDirFailed is read by main() only after every thread
+            // has joined, same as cameraDisconnected.
+            try {
+                snapshotWriter.emplace(config.outputDir, config.maxCommits);
+            } catch (const std::filesystem::filesystem_error& e) {
+                std::cerr << "Failed to create --output-dir " << config.outputDir << ": " << e.what()
+                          << "\n";
+                outputDirFailed.store(true, std::memory_order_relaxed);
+                palim::ShutdownFlag::instance().request();
+                return;
+            }
         }
         while (true) {
             auto commit = commitQueue.waitAndPop();
@@ -366,5 +401,18 @@ int main(int argc, char** argv) {
     captureThread.join();
     processingThread.join();
     storageThread.join();
+    // outputDirFailed takes priority: it's the same kind of unretryable
+    // startup error every other --output-dir-adjacent problem in this
+    // function already reports via exit code 1 (an unknown flag, a bad
+    // --output-dir in a --config file), just discovered later than those
+    // because create_directories only runs once the storage thread
+    // actually starts -- not the "retry me, something external changed"
+    // signal kCameraDisconnectedExitCode exists for. The two can't both
+    // be true in practice (the camera is checked and opened long before
+    // the storage thread ever runs), but even if they somehow were, the
+    // one Restart=on-failure should never retry wins.
+    if (outputDirFailed.load(std::memory_order_relaxed)) {
+        return 1;
+    }
     return cameraDisconnected.load(std::memory_order_relaxed) ? kCameraDisconnectedExitCode : 0;
 }
