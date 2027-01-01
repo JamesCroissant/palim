@@ -9,7 +9,7 @@ namespace {
 // what --help itself prints -- the same reasoning palim's own
 // printUsage (main.cpp) already follows.
 void printUsage(std::ostream& out) {
-    out << "Usage: palim-timeline [commits_dir] [--version] [--help]\n";
+    out << "Usage: palim-timeline [commits_dir] [--version|-v] [--help|-h]\n";
 }
 }  // namespace
 

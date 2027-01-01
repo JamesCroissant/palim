@@ -469,6 +469,7 @@ Sections referenced below are from the original project spec; see
 - [x] `--headless` runs the real capture/detection/commit pipeline with no display at all, instead of only `--check`'s one-shot camera check or `--dry-run`'s tuning aid (which still needs a display for its own preview window) -- for an always-on, camera-only box with no desktop environment ever running (Phase 61)
 - [x] `RingBuffer`, the generic container `FrameHistory` is built on, rejects a zero capacity with a clean exception instead of segfaulting on its first `push()` (Phase 62)
 - [x] A `--output-dir` that can't actually become a directory (a regular file already there, a read-only parent, a permissions problem) is reported and shuts down cleanly, instead of crashing the whole process via an uncaught exception out of the storage thread (Phase 63)
+- [x] `palim`'s and `palim-timeline`'s own `--help`/argument-error usage strings show the `-v`/`-h` short flags both binaries have always accepted, instead of only the long forms (Phase 64)
 - [ ] Physical-side "what" changed (object recognition, beyond the bounding box above)
 - [ ] "Possible cause" debugging suggestions
 

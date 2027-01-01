@@ -3252,3 +3252,38 @@ ran the real `palim` binary directly against `--help`, an unrecognized
 flag, `--check`, and `--headless` (all exercised before `main.cpp`
 ever reaches the storage thread in this camera-less container) to
 confirm none of those paths regressed.
+
+## Phase 64: both binaries' usage strings omitted the `-v`/`-h` short flags
+
+Found rereading `main.cpp` and `timeline_main.cpp` fresh, right after
+checking README's own flag table: `config.cpp`'s `parseArgs` has always
+accepted `--help`/`-h` and `--version`/`-v` as equivalent (`arg ==
+"--help" || arg == "-h"`, and the same shape for `--version`/`-v`), and
+`timeline_format.cpp`'s `parseTimelineArgs` does the exact same thing
+for `palim-timeline` -- README's own flag table (`` `--version` / `-v` ``,
+`` `--help` / `-h` ``) and Running section (`palim-timeline --help  #
+or -h`) both already document the short forms consistently. But
+`main.cpp`'s own `printUsage()` -- shared, by its own comment, between
+the `--help` path and the argument-error path specifically "so the two
+can't end up listing a different set of flags from each other" -- only
+ever printed `[--version] [--help]`, and `timeline_main.cpp`'s own
+`printUsage()` only `[--version] [--help]` too, both silently dropping
+the short forms that comment's whole stated purpose was to keep from
+ever drifting out of sync with. The exact same staleness, in the exact
+same kind of shared usage-string function, already found and fixed in
+the sibling focus-monitor project's `PrintUsage()` a few days ago.
+
+Changed both strings to `[--version|-v] [--help|-h]`, matching the
+"flag / short-flag" pairing README already uses for both. Confirmed
+with the real binaries: `palim --help`, `-h`, `--version`, and `-v` all
+still behave exactly as before (same output, same exit codes), and
+both `palim --help` and `palim --bogus-flag`'s argument-error path now
+print the short forms too -- same for `palim-timeline --help`/`-h`.
+Full `ctest` suite (221 tests, unchanged -- this only changes two
+literal strings, and neither binary's usage text has its own unit
+test) still green after a clean rebuild, clean under `-Wall -Wextra
+-Wshadow -Wpedantic -Werror`. CI's own smoke tests only check `palim
+--help`'s exit code and a `^Usage: palim ` prefix match (confirmed by
+reading `build-and-test.yml` directly), and `palim-timeline --help`'s
+exit code alone -- neither greps for the full string, so this needed
+no CI changes.

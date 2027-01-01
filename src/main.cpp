@@ -68,7 +68,7 @@ void printUsage(std::ostream& out) {
            "[--pixel-diff-threshold 0-254] [--blur-kernel-size ODD_PX] "
            "[--ignore-region X,Y,W,H]... "
            "[--max-consecutive-grab-failures COUNT] [--dry-run] [--check] [--headless] [--config PATH] "
-           "[--version] [--help]\n";
+           "[--version|-v] [--help|-h]\n";
 }
 }  // namespace
 
