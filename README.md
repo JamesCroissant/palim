@@ -267,7 +267,17 @@ time. Passing `--headless` on `ExecStart` instead lets the real
 capture/detection/commit loop run with no display at all (see
 `--headless`'s own entry below), so such a machine can register palim
 as a system-wide unit (`/etc/systemd/system/`) instead of a user one,
-without ever needing `graphical-session.target`.
+without ever needing `graphical-session.target` -- a sample now lives at
+`packaging/systemd/palim-headless.service`:
+
+```sh
+sudo cp packaging/systemd/palim-headless.service /etc/systemd/system/
+# Edit WorkingDirectory/ExecStart if this isn't checked out at /opt/palim,
+# and User= to a real, dedicated account added to the video group
+# (usermod -aG video <user>) -- a system-wide unit defaults to root
+# otherwise, which this project has no actual need for.
+sudo systemctl enable --now palim-headless.service
+```
 
 All of that is configurable via flags instead of recompiling:
 
@@ -470,6 +480,7 @@ Sections referenced below are from the original project spec; see
 - [x] `RingBuffer`, the generic container `FrameHistory` is built on, rejects a zero capacity with a clean exception instead of segfaulting on its first `push()` (Phase 62)
 - [x] A `--output-dir` that can't actually become a directory (a regular file already there, a read-only parent, a permissions problem) is reported and shuts down cleanly, instead of crashing the whole process via an uncaught exception out of the storage thread (Phase 63)
 - [x] `palim`'s and `palim-timeline`'s own `--help`/argument-error usage strings show the `-v`/`-h` short flags both binaries have always accepted, instead of only the long forms (Phase 64)
+- [x] A sample system-wide systemd unit (`packaging/systemd/palim-headless.service`) for `--headless`'s own always-on, camera-only box, instead of only describing that case in prose with no actual file to install (Phase 65)
 - [ ] Physical-side "what" changed (object recognition, beyond the bounding box above)
 - [ ] "Possible cause" debugging suggestions
 

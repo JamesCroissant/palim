@@ -3287,3 +3287,47 @@ test) still green after a clean rebuild, clean under `-Wall -Wextra
 reading `build-and-test.yml` directly), and `palim-timeline --help`'s
 exit code alone -- neither greps for the full string, so this needed
 no CI changes.
+
+## Phase 65: `--headless`'s own system-wide systemd unit was described but never provided
+
+Found rereading README's systemd section fresh, right after `camera.cpp`,
+`commit_metadata.cpp`, and `git_info.cpp` all turned up nothing: the
+section explains that `--headless` (Phase 61) lets an always-on,
+camera-only box with no desktop environment register palim as a
+system-wide unit (`/etc/systemd/system/`) instead of the sibling user
+unit -- but `packaging/systemd/` only ever held `palim.service`, the
+user unit the prose itself calls "instead of". A reader following that
+paragraph had no actual file to copy, only a description of one,
+exactly the same documentation-without-a-worked-example gap
+focus-monitor's own README had for its `--headless` flag until that
+sibling project's `packaging/systemd/focus-monitor-headless.service`
+closed it a few days ago.
+
+Added `packaging/systemd/palim-headless.service`, mirroring
+focus-monitor's headless unit's own reasoning for everything that
+differs from the sibling user unit: no `After=graphical-session.target`
+(headless never needs a display), a hardcoded `/opt/palim` path instead
+of `%h` (a system unit has no implicit `%h` until `User=` is set, and
+then only to that account's own home, not whichever account installs
+the file), a non-root `User=palim`/`Group=video` (this project only
+ever opens a V4L2 device and writes `commits/NNN/`, and a system unit
+defaults to root otherwise), and `WantedBy=multi-user.target` instead
+of `graphical-session.target`. Kept the same
+`Restart=on-failure`+`SuccessExitStatus=1`+`RestartSec=5` combination
+every other unit in this account's projects already uses, for the same
+reason: exit codes 0/1 are both something retrying won't fix, leaving
+exit code 2 (the camera disconnecting mid-session) as the one case
+actually worth restarting for.
+
+Verified with `systemd-analyze verify packaging/systemd/palim-headless.service`:
+failed first pointing at the real gap this unit's own `ExecStart`
+depends on existing (`/opt/palim/build/palim` not present on this
+machine), then passed cleanly (exit 0) once a temporary `ln -s
+/home/user/palim /opt/palim` symlink (removed again immediately after)
+gave it a real binary to find at that path -- confirming the check
+reached the point of validating `ExecStart` itself, not just the unit's
+syntax. Added the matching README section (a `cp`/`systemctl --user`
+install snippet's system-wide equivalent: `sudo cp` into
+`/etc/systemd/system/`, `sudo systemctl enable --now`) right after the
+existing paragraph that names this gap, the same way the sibling unit's
+own install snippet already sits next to its own explanation.

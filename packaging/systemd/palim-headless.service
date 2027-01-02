@@ -1,0 +1,52 @@
+[Unit]
+Description=palim desk/workbench change-tracking camera (headless)
+# Unlike the sibling palim.service, --headless (see its own description
+# in README.md) never opens a preview window, so this unit has no reason
+# to wait on a graphical login session at all -- not a *user* unit
+# depending on After=graphical-session.target, but a system-wide one for
+# the machine README.md's own systemd section already names as the
+# actual reason --headless exists: an always-on, camera-only box with no
+# desktop environment ever running, not one running unattended behind an
+# *existing* graphical login (the only case the sibling unit has an
+# answer for). Same split as focus-monitor's own headless unit.
+
+[Service]
+Type=simple
+# A system unit has no implicit %h the way the sibling user unit's own
+# ExecStart does -- %h only resolves once a User= is set below, and then
+# to *that* account's home directory, not whichever account happens to
+# install this file. Spelling out a real absolute path here instead, the
+# same way the sibling unit's own comment already tells a deployer to
+# edit %h for their own checkout. WorkingDirectory matters here for the
+# same reason it does in the sibling unit: --output-dir defaults to the
+# relative path "commits" (see README.md's flags table), so launching
+# from anywhere else would scatter commits/NNN directories wherever
+# systemd's own default working directory happens to be instead of
+# alongside this checkout.
+WorkingDirectory=/opt/palim
+ExecStart=/opt/palim/build/palim --headless
+
+# The sibling user unit never needs this: it already runs as whichever
+# desktop user's own session it's attached to, with that user's own
+# existing /dev/video* permissions. A system unit defaults to root
+# instead, and this project has no actual need for that (it only ever
+# opens a V4L2 device and writes commits/NNN/ snapshots) -- pick a real,
+# dedicated non-root account for your own deployment and add it to the
+# `video` group (`usermod -aG video <user>`), the same group an
+# interactively logged-in desktop user already belongs to.
+User=palim
+Group=video
+
+# Same exit-code reasoning as the sibling user unit (see README's
+# "Exit codes" section and that file's own comment): 0/1 are both
+# something retrying won't fix (an intentional stop, or a startup error
+# like a bad device/argument) and count as success here via
+# SuccessExitStatus, leaving exit code 2 (the camera disconnecting
+# mid-session, after --max-consecutive-grab-failures) as the one case
+# Restart=on-failure actually retries.
+Restart=on-failure
+RestartSec=5
+SuccessExitStatus=1
+
+[Install]
+WantedBy=multi-user.target
